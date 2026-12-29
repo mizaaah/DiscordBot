@@ -11,6 +11,13 @@ from utils.embeds import error_embed, info_embed, success_embed
 from utils.i18n import t
 
 
+def get_category_emoji(category: dict | str) -> str:
+    if isinstance(category, dict):
+        emoji = str(category.get("emoji") or "").strip()
+        return emoji or "🎫"
+    return "🎫"
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  Helper: Build the inside-ticket embed & controls
 # ══════════════════════════════════════════════════════════════════════════════
@@ -37,12 +44,14 @@ async def build_ticket_embed(bot: commands.Bot, guild: discord.Guild, channel_id
     cat_welcome = None
     cat_guide = None
     cat_banner = None
+    cat_emoji = "🎫"
     cats = config.get("categories") or []
     for c in cats:
         if isinstance(c, dict) and c.get("name", "").lower() == category.lower():
             cat_welcome = c.get("welcome_message")
             cat_guide = c.get("ticket_guide")
             cat_banner = c.get("welcome_banner")
+            cat_emoji = get_category_emoji(c)
             break
 
     # Welcome message: category-specific > global > default
@@ -66,7 +75,7 @@ async def build_ticket_embed(bot: commands.Bot, guild: discord.Guild, channel_id
         )
 
     embed = discord.Embed(
-        title=f"🎫 Ticket #{ticket_num:04d} ➔ {category}",
+        title=f"{cat_emoji} Ticket #{ticket_num:04d}  •  {category}",
         description=f"{welcome}\n",
         color=color,
         timestamp=datetime.now(timezone.utc)
@@ -291,28 +300,10 @@ class TicketCategorySelect(discord.ui.Select):
             name = c["name"] if isinstance(c, dict) else str(c)
             emoji = c.get("emoji") if (isinstance(c, dict) and c.get("emoji")) else "🎫"
             desc = c.get("description") if (isinstance(c, dict) and c.get("description")) else "Ouvrir une demande dans cette section"
-            nl = name.lower()
-            if emoji == "🎫":
-                if "aide" in nl or "support" in nl:
-                    emoji = "❓"
-                    desc = "Assistance générale, questions & aide"
-                elif "plainte" in nl or "signal" in nl or "report" in nl:
-                    emoji = "🛡️"
-                    desc = "Signaler un abus ou comportement suspect"
-                elif "partenariat" in nl:
-                    emoji = "🤝"
-                    desc = "Propositions de partenariats & alliances"
-                elif "recrutement" in nl or "staff" in nl:
-                    emoji = "💼"
-                    desc = "Candidatures & rejoindre l'équipe"
-                elif "vip" in nl or "boost" in nl or "grade" in nl or "boutique" in nl:
-                    emoji = "💎"
-                    desc = "Questions sur les rôles VIP & avantages"
-
             options.append(discord.SelectOption(label=name[:100], value=name[:100], emoji=emoji, description=desc[:100]))
 
         super().__init__(
-            placeholder="⚡ Choisis la catégorie de ton ticket...",
+            placeholder="Sélectionner une catégorie",
             options=options,
             custom_id="ticket_category_select_menu",
             row=0
@@ -924,6 +915,47 @@ class TicketCategoryTextsModal(discord.ui.Modal):
         await self.parent_view._update_msg(interaction)
 
 
+class TicketCategoryDetailsModal(discord.ui.Modal):
+    def __init__(self, parent_view: "TicketCategoryConfigureView"):
+        cat_name = parent_view.cat_data.get("name", "Catégorie")
+        super().__init__(title="Identité de la catégorie")
+        self.parent_view = parent_view
+
+        self.name_input = discord.ui.TextInput(
+            label="Nom de la catégorie",
+            placeholder="Ex: Support, Recrutement, Signalement",
+            default=cat_name,
+            required=True,
+            max_length=40
+        )
+        self.emoji_input = discord.ui.TextInput(
+            label="Emoji de la catégorie",
+            placeholder="Ex: 🛠️, 📋, ⚖️ ou <:nom:123456789>",
+            default=parent_view.cat_data.get("emoji") or "🎫",
+            required=False,
+            max_length=100
+        )
+        self.desc_input = discord.ui.TextInput(
+            label="Description dans le menu",
+            placeholder="Ex: Obtenir de l'aide de notre équipe",
+            default=parent_view.cat_data.get("description") or "",
+            required=False,
+            max_length=100
+        )
+        self.add_item(self.name_input)
+        self.add_item(self.emoji_input)
+        self.add_item(self.desc_input)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        new_name = self.name_input.value.strip()
+        if not new_name:
+            return await interaction.response.send_message("❌ Le nom de la catégorie ne peut pas être vide.", ephemeral=True)
+        self.parent_view.cat_data["name"] = new_name
+        self.parent_view.cat_data["emoji"] = self.emoji_input.value.strip() or "🎫"
+        self.parent_view.cat_data["description"] = self.desc_input.value.strip() or "Ouvrir une demande dans cette section"
+        await self.parent_view._update_msg(interaction)
+
+
 class TicketCategoryConfigureView(discord.ui.View):
     def __init__(self, bot: commands.Bot, guild_id: int, cat_data: dict, parent_view: "TicketCategoryManagerView"):
         super().__init__(timeout=300)
@@ -975,10 +1007,11 @@ class TicketCategoryConfigureView(discord.ui.View):
 
             # Update if already exists, else append
             updated = False
+            original_name = self.cat_data.get("__original_name") or self.cat_data["name"]
             for idx, c in enumerate(cats):
-                if isinstance(c, dict) and c.get("name", "").lower() == self.cat_data["name"].lower():
+                if isinstance(c, dict) and c.get("name", "").lower() == original_name.lower():
                     cats[idx] = {
-                        **c,
+                        **{k: v for k, v in c.items() if k != "__original_name"},
                         "name": self.cat_data["name"],
                         "emoji": self.cat_data.get("emoji", "🎫"),
                         "description": self.cat_data.get("description", ""),
@@ -1008,7 +1041,14 @@ class TicketCategoryConfigureView(discord.ui.View):
         btn_save.callback = on_save
         self.add_item(btn_save)
 
-        # 4. Customize inside-ticket texts for this category
+        # 4. Edit category name, emoji and description
+        btn_details = discord.ui.Button(label="Nom & Emoji", emoji="🎨", style=discord.ButtonStyle.secondary, row=2)
+        async def on_details(i: discord.Interaction):
+            await i.response.send_modal(TicketCategoryDetailsModal(self))
+        btn_details.callback = on_details
+        self.add_item(btn_details)
+
+        # 5. Customize inside-ticket texts for this category
         btn_texts = discord.ui.Button(label="Textes du Ticket", emoji="✏️", style=discord.ButtonStyle.primary, row=2)
         async def on_texts(i: discord.Interaction):
             await i.response.send_modal(TicketCategoryTextsModal(self))
@@ -1113,7 +1153,8 @@ class TicketCategoryManagerView(discord.ui.View):
                 target_c = None
                 for c in cats:
                     if isinstance(c, dict) and c.get("name") == chosen_name:
-                        target_c = c
+                        target_c = dict(c)
+                        target_c["__original_name"] = chosen_name
                         break
                 if not target_c:
                     target_c = {"name": chosen_name, "emoji": "🎫", "description": "", "category_id": None, "staff_role_id": None}
@@ -1166,8 +1207,7 @@ class TicketCategoryManagerView(discord.ui.View):
                 has_custom = bool(isinstance(c, dict) and (c.get("welcome_message") or c.get("ticket_guide") or c.get("welcome_banner")))
                 text_tag = "✅ Textes dédiés" if has_custom else "*Par défaut*"
 
-                prefix = "┌" if idx == 1 else ("└" if idx == len(cats) else "├")
-                lines.append(f"{prefix} {emoji} **{name}**\n│  📁 Dossier: {cat_str} ┆ 👮 Staff: {role_str}\n│  🎟️ Textes & Visuels: {text_tag}\n│  📝 *{desc or 'Aucune description'}*")
+                lines.append(f"{emoji} **{name}**\n📁 {cat_str}  •  👮 {role_str}\n🎟️ {text_tag}  •  {desc or 'Aucune description'}")
         else:
             lines.append("*Aucune catégorie personnalisée configurée. Les catégories par défaut sont utilisées.*")
 
@@ -1176,7 +1216,7 @@ class TicketCategoryManagerView(discord.ui.View):
             description=(
                 f"Chaque catégorie de ticket peut être envoyée dans **son propre dossier Discord** "
                 f"et être gérée par **une équipe Staff dédiée** (ex: Recruteurs, Modérateurs, Support).\n\n"
-                + "\n│\n".join(lines) + "\n\n"
+                + "\n\n".join(lines) + "\n\n"
                 f"➕ **Ajouter :** Cliquez sur le bouton vert ci-dessous.\n"
                 f"✏️ **Associer un dossier Discord :** Utilisez le menu déroulant bleu ci-dessous."
             ),
@@ -1324,19 +1364,18 @@ class TicketDeployView(discord.ui.View):
                 name = c["name"] if isinstance(c, dict) else str(c)
                 emoji = c.get("emoji", "🎫") if isinstance(c, dict) else "🎫"
                 desc_c = c.get("description", "") if isinstance(c, dict) else ""
-                prefix = "┌" if idx == 1 else ("└" if idx == min(len(cats), 12) else "├")
-                cat_blocks.append(f"{prefix} {emoji} **{name}**\n│  *{desc_c or 'Assistance dédiée'}*")
+                cat_blocks.append(f"{emoji}  **{name}**\n╰  {desc_c or 'Assistance dédiée'}")
 
-            cat_text = "\n".join(cat_blocks)
+            cat_text = "\n\n".join(cat_blocks)
 
             panel_desc = (
                 f"{desc}\n\n"
-                f"### 📂 Services & Catégories Disponibles\n"
+                f"## 📂 Services disponibles\n"
                 f"{cat_text}\n\n"
-                f"### ⚡ Comment Ouvrir un Ticket ?\n"
-                f"> 1️⃣ Choisissez la catégorie dans le menu déroulant ci-dessous\n"
-                f"> 2️⃣ Votre salon textuel privé sera automatiquement créé\n"
-                f"> 3️⃣ Expliquez en détail votre situation avec courtoisie"
+                f"## 📝 Comment ouvrir un ticket\n"
+                f"1. Choisissez une catégorie dans le menu ci-dessous.\n"
+                f"2. Un salon privé sera créé automatiquement.\n"
+                f"3. Décrivez clairement votre demande."
             )
 
             embed = discord.Embed(
@@ -1442,10 +1481,9 @@ class TicketSetupDashboardView(discord.ui.View):
                 target_f = guild.get_channel(cat_id).mention if (cat_id and guild.get_channel(cat_id)) else "*Dossier par défaut*"
                 target_r = guild.get_role(role_id).mention if (role_id and guild.get_role(role_id)) else "*Staff par défaut*"
 
-                prefix = "┌" if idx == 1 else ("└" if idx == min(len(cats), 6) else "├")
                 has_custom = bool(isinstance(c, dict) and (c.get("welcome_message") or c.get("ticket_guide") or c.get("welcome_banner")))
                 custom_tag = " ┆ 🎨 Dédié" if has_custom else ""
-                cat_summary_lines.append(f"{prefix} {emoji} **{name}** ➔ 📁 {target_f} ┆ 👮 {target_r}{custom_tag}")
+                cat_summary_lines.append(f"{emoji} **{name}**\n📁 {target_f}  •  👮 {target_r}{custom_tag}")
             if len(cats) > 6:
                 cat_summary_lines.append(f"*(+{len(cats) - 6} autre(s) catégorie(s)...)*")
         else:
@@ -1457,7 +1495,7 @@ class TicketSetupDashboardView(discord.ui.View):
                 f"Bienvenue dans l'interface de gestion avancée des tickets de **{guild.name}**.\n"
                 f"Gérez vos catégories indépendantes, vos dossiers Discord d'accueil, vos équipes et vos visuels.\n\n"
                 f"### 📂 Catégories de Tickets ({len(cats)})\n"
-                + "\n".join(cat_summary_lines) + "\n\n"
+                + "\n\n".join(cat_summary_lines) + "\n\n"
                 f"### ⚙️ Configuration Globale\n"
                 f"> 👮 **Staff Support :** {staff_str}\n"
                 f"> 📁 **Dossier d'accueil :** {cat_str}\n"
