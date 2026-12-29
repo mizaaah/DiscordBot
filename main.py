@@ -122,7 +122,9 @@ class PrefixInteraction:
         self.guild_permissions = getattr(ctx.author, "guild_permissions", None)
         self.permissions = self.guild_permissions
         self.app_permissions = getattr(ctx.guild, "me", None)
-        self.type = discord.InteractionType.command
+        # Discord 2.7+ exposes application-command interactions under different
+        # enum names. Prefix interactions have no real Discord InteractionType.
+        self.type = None
         self.data = {}
         self.namespace = SimpleNamespace()
         self.locale = getattr(ctx, "locale", "fr")
@@ -244,15 +246,12 @@ class Bot(commands.Bot):
 
                     values = await self._convert_prefix_arguments(command, interaction, args)
                     callback = command.callback
-                    if inspect.ismethod(callback):
-                        await callback(interaction, *values)
-                    else:
-                        binding = getattr(command, "binding", None)
-                        if binding is not None:
-                            callback = types.MethodType(callback, binding)
-                            await callback(interaction, *values)
-                        else:
-                            await callback(interaction, *values)
+                    binding = getattr(command, "binding", None)
+                    signature = inspect.signature(callback)
+                    parameters = list(signature.parameters.values())
+                    if binding is not None and parameters and parameters[0].name in ("self", "cls"):
+                        callback = types.MethodType(callback, binding)
+                    await callback(interaction, *values)
                 except Exception as error:
                     logging.error(
                         "[PREFIX] Erreur dans +%s : %s",
@@ -389,6 +388,8 @@ class Bot(commands.Bot):
             else:
                 value = raw
             values.append(value)
+        for parameter, value in zip(parameters, values):
+            setattr(interaction.namespace, parameter.name, value)
         return values
 
     async def on_ready(self):
