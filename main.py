@@ -340,6 +340,19 @@ class Bot(commands.Bot):
 
             annotation = parameter.annotation
             annotation_text = str(annotation)
+            annotation_origin = get_origin(annotation)
+            annotation_args = get_args(annotation)
+            if annotation_origin is not None and (
+                "Range" in str(annotation_origin)
+                or "Range" in annotation_text
+            ):
+                for range_arg in annotation_args:
+                    if range_arg in (int, float):
+                        annotation = range_arg
+                        break
+                    elif isinstance(range_arg, type) and range_arg.__name__ in ("int", "float"):
+                        annotation = range_arg
+                        break
             if "Range" in annotation_text and "int" in annotation_text:
                 annotation = int
             elif "Range" in annotation_text and "float" in annotation_text:
