@@ -260,6 +260,16 @@ class Moderation(commands.Cog):
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
         if not self._can_act_on(interaction, membre):
             return await interaction.response.send_message(embed=error_embed(t(lang, "mod.cant_act")), ephemeral=True)
+        if not interaction.guild.me.guild_permissions.moderate_members:
+            return await interaction.response.send_message(
+                embed=error_embed("Le bot n’a pas la permission **Modérer les membres** dans ce serveur."),
+                ephemeral=True,
+            )
+        if membre == interaction.guild.owner or membre.top_role >= interaction.guild.me.top_role:
+            return await interaction.response.send_message(
+                embed=error_embed("Le rôle du bot doit être placé au-dessus du membre ciblé."),
+                ephemeral=True,
+            )
         try:
             seconds, delta = parse_duration(durée)
         except ValueError as e:
@@ -270,7 +280,16 @@ class Moderation(commands.Cog):
 
         case_id = await self.bot.db.next_case_id(interaction.guild.id)
         until = datetime.now(timezone.utc) + delta
-        await membre.timeout(until, reason=raison)
+        try:
+            await membre.timeout(until, reason=raison)
+        except discord.Forbidden:
+            return await interaction.response.send_message(
+                embed=error_embed(
+                    "Discord refuse le timeout (50013). Vérifiez que le rôle du bot est "
+                    "placé au-dessus de la cible et possède **Modérer les membres**."
+                ),
+                ephemeral=True,
+            )
         duration_label = duration_to_str(durée)
 
         embed = discord.Embed(
