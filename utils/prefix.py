@@ -1,391 +1,253 @@
+"""Rend toutes les slash commands utilisables avec le préfixe +."""
+
+import enum
 import inspect
 import logging
 import shlex
-import types
-from types import SimpleNamespace
-from typing import get_args, get_origin
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+Opt = discord.AppCommandOptionType
 
-class PrefixInteractionResponse:
-    def __init__(self, ctx: commands.Context):
-        self.ctx = ctx
-        self.done = False
-        self.message = None
+
+def _layout(content, embed, embeds, view):
+    """Convertit les embeds en LayoutView, comme l'ancien adaptateur."""
+    if embeds:
+        embed = embeds[0]
+    kwargs = {}
+    if embed is not None:
+        from utils.embeds import embed_to_layout
+        view = embed_to_layout(embed)
+    if view is not None:
+        kwargs["view"] = view
+    if content is not None:
+        if isinstance(view, discord.ui.LayoutView):
+            view.add_item(discord.ui.TextDisplay(str(content)))
+        else:
+            kwargs["content"] = content
+    return kwargs
+
+
+async def _send(ctx, content=None, *, embed=None, embeds=None, view=None, **extra):
+    for key in ("ephemeral", "wait", "thinking", "tts"):
+        extra.pop(key, None)
+    return await ctx.send(**_layout(content, embed, embeds, view), **extra)
+
+
+class _Response:
+    def __init__(self, ctx):
+        self.ctx, self.done, self.message = ctx, False, None
 
     def is_done(self):
         return self.done
 
-    async def send_message(self, content=None, *, embed=None, embeds=None, view=None,
-                           ephemeral=False, tts=False, **kwargs):
-        del ephemeral, tts
-        if embeds is not None:
-            embed = embeds[0] if embeds else embed
-        if embed is not None and view is None:
-            from utils.embeds import embed_to_layout
-            view = embed_to_layout(embed)
-            embed = None
+    async def send_message(self, content=None, **kwargs):
         self.done = True
-        self.message = await self.ctx.send(content=content, embed=embed, view=view, **kwargs)
-        return self.message
+        self.message = await _send(self.ctx, content, **kwargs)
 
-    async def defer(self, *, ephemeral=False, thinking=False):
-        del ephemeral, thinking
+    async def defer(self, **kwargs):
         self.done = True
-        async with self.ctx.typing():
-            pass
+        await self.ctx.typing()
 
-    async def edit_message(self, *, content=None, embed=None, embeds=None, view=None, **kwargs):
-        del kwargs
-        if embeds is not None:
-            embed = embeds[0] if embeds else embed
-        if embed is not None and view is None:
-            from utils.embeds import embed_to_layout
-            view = embed_to_layout(embed)
-            embed = None
+    async def edit_message(self, *, content=None, embed=None, embeds=None, view=None, **extra):
         self.done = True
         if self.message:
-            return await self.message.edit(content=content, embed=embed, view=view)
-        self.message = await self.ctx.send(content=content, embed=embed, view=view)
-        return self.message
+            await self.message.edit(**_layout(content, embed, embeds, view), **extra)
+        else:
+            self.message = await _send(self.ctx, content, embed=embed, embeds=embeds, view=view)
 
     async def send_modal(self, modal):
         del modal
         self.done = True
-        self.message = await self.ctx.send(
-            "Cette commande utilise un formulaire Discord; utilise sa commande `/`."
-        )
-        return self.message
+        await self.ctx.send("⚠️ Cette commande ouvre un formulaire : utilise la version `/`.")
 
 
-class PrefixInteractionFollowup:
-    def __init__(self, ctx: commands.Context):
+class _Followup:
+    def __init__(self, ctx):
         self.ctx = ctx
 
-    async def send(self, content=None, *, embed=None, embeds=None, view=None,
-                   ephemeral=False, wait=False, **kwargs):
-        del ephemeral, wait
-        if embeds is not None:
-            embed = embeds[0] if embeds else embed
-        if embed is not None and view is None:
-            from utils.embeds import embed_to_layout
-            view = embed_to_layout(embed)
-            embed = None
-        return await self.ctx.send(content=content, embed=embed, view=view, **kwargs)
+    async def send(self, content=None, **kwargs):
+        return await _send(self.ctx, content, **kwargs)
 
 
 class PrefixInteraction:
-    def __init__(self, ctx: commands.Context):
-        self.client = ctx.bot
-        self.bot = ctx.bot
+    def __init__(self, ctx, command):
+        self.client = self.bot = ctx.bot
         self.guild = ctx.guild
         self.guild_id = ctx.guild.id if ctx.guild else None
         self.channel = ctx.channel
-        self.channel_id = ctx.channel.id if ctx.channel else None
-        self.user = ctx.author
-        self.author = ctx.author
+        self.channel_id = ctx.channel.id
+        self.user = self.author = ctx.author
         self.message = ctx.message
         self.created_at = ctx.message.created_at
+        self.permissions = ctx.channel.permissions_for(ctx.author)
+        self.app_permissions = ctx.channel.permissions_for(ctx.guild.me if ctx.guild else ctx.bot.user)
         self.guild_permissions = getattr(ctx.author, "guild_permissions", None)
-        self.permissions = self.guild_permissions
-        self.app_permissions = getattr(ctx.guild, "me", None)
+        self.command = command
         self.type = None
-        self.data = {}
-        self.namespace = SimpleNamespace()
-        self.locale = "fr"
-        self.response = PrefixInteractionResponse(ctx)
-        self.followup = PrefixInteractionFollowup(ctx)
-        self.command = None
+        self.data, self.extras = {}, {}
+        self.namespace = app_commands.Namespace.__new__(app_commands.Namespace)
+        self.locale = discord.Locale.french
+        self.response = _Response(ctx)
+        self.followup = _Followup(ctx)
 
     async def original_response(self):
         return self.response.message
 
-    async def edit_original_response(self, *, content=None, embed=None, embeds=None,
-                                     view=None, **kwargs):
-        if embeds is not None:
-            embed = embeds[0] if embeds else embed
-        if embed is not None and view is None:
-            from utils.embeds import embed_to_layout
-            view = embed_to_layout(embed)
-            embed = None
-        if self.response.message:
-            return await self.response.message.edit(content=content, embed=embed, view=view)
-        return await self.channel.send(content=content, embed=embed, view=view, **kwargs)
-
-
-def _parse_args(text: str) -> list[str]:
-    try:
-        return shlex.split(text)
-    except ValueError:
-        return text.split()
-
-
-async def _resolve_member(bot: commands.Bot, guild: discord.Guild, raw: str):
-    if not guild:
-        return None
-    raw = raw.strip()
-    if raw.startswith("<@") and raw.endswith(">"):
-        raw = raw[2:-1].lstrip("!&")
-    if raw.isdigit():
-        member = guild.get_member(int(raw))
-        if member:
-            return member
-        try:
-            return await guild.fetch_member(int(raw))
-        except (discord.NotFound, discord.HTTPException):
-            return None
-    raw_lower = raw.lower()
-    return discord.utils.find(
-        lambda member:
-        member.name.lower() == raw_lower
-        or member.display_name.lower() == raw_lower
-        or (member.nick and member.nick.lower() == raw_lower),
-        guild.members,
-    )
-
-
-async def _resolve_user(bot: commands.Bot, raw: str):
-    raw = raw.strip()
-    if raw.startswith("<@") and raw.endswith(">"):
-        raw = raw[2:-1].lstrip("!&")
-    if raw.isdigit():
-        try:
-            return await bot.fetch_user(int(raw))
-        except (discord.NotFound, discord.HTTPException):
-            return None
-    raw_lower = raw.lower()
-    return discord.utils.find(
-        lambda user:
-        user.name.lower() == raw_lower
-        or (getattr(user, "global_name", None) or "").lower() == raw_lower,
-        bot.users,
-    )
-
-
-def _choice_value(parameter, raw: str):
-    choices = getattr(parameter, "choices", None)
-    if not choices:
-        return raw
-    raw_lower = raw.lower()
-    for choice in choices:
-        name = getattr(choice, "name", "")
-        value = getattr(choice, "value", choice)
-        if raw_lower in (str(name).lower(), str(value).lower()):
-            return value
-    return raw
-
-
-async def _convert_arguments(command: app_commands.Command, interaction: PrefixInteraction,
-                             args: list[str]):
-    callback = command.callback
-    signature = inspect.signature(callback)
-    parameters = list(signature.parameters.values())
-    while parameters and parameters[0].name in ("self", "cls", "interaction", "ctx"):
-        parameters.pop(0)
-
-    app_parameters = {parameter.name: parameter for parameter in getattr(command, "parameters", ())}
-    remaining = list(args)
-    values = []
-
-    for index, parameter in enumerate(parameters):
-        if not remaining:
-            if parameter.default is not inspect.Parameter.empty:
-                values.append(parameter.default)
-            elif parameter.annotation is inspect.Parameter.empty:
-                values.append("")
-            else:
-                raise ValueError(f"argument requis manquant : `{parameter.name}`")
-            continue
-
-        raw = " ".join(remaining) if index == len(parameters) - 1 and parameter.annotation is str else remaining.pop(0)
-        app_parameter = app_parameters.get(parameter.name)
-        if app_parameter:
-            choice_value = _choice_value(app_parameter, raw)
-            if choice_value != raw:
-                value = choice_value
-                values.append(value)
-                continue
-
-        annotation = parameter.annotation
-        annotation_text = str(annotation)
-        annotation_origin = get_origin(annotation)
-        annotation_args = get_args(annotation)
-        if annotation_origin is not None and ("Range" in str(annotation_origin) or "Range" in annotation_text):
-            for range_arg in annotation_args:
-                if range_arg in (int, float):
-                    annotation = range_arg
-                    break
-        if "Range" in annotation_text and "int" in annotation_text:
-            annotation = int
-        elif "Range" in annotation_text and "float" in annotation_text:
-            annotation = float
-
-        if annotation is discord.Member:
-            value = await _resolve_member(interaction.bot, interaction.guild, raw)
-        elif annotation is discord.User:
-            value = await _resolve_user(interaction.bot, raw)
-        elif annotation is discord.Role:
-            value = discord.utils.find(
-                lambda role: role.name.lower() == raw.lower()
-                or str(role.id) == raw.strip("<@&>"),
-                interaction.guild.roles if interaction.guild else [],
-            )
-        elif annotation is discord.TextChannel:
-            value = discord.utils.find(
-                lambda channel: channel.name.lower() == raw.lower()
-                or str(channel.id) == raw.strip("<#>"),
-                interaction.guild.channels if interaction.guild else [],
-            )
-        elif annotation in (
-            discord.VoiceChannel,
-            discord.StageChannel,
-            discord.ForumChannel,
-            discord.CategoryChannel,
-            discord.Thread,
-            discord.abc.GuildChannel,
-        ):
-            value = discord.utils.find(
-                lambda channel:
-                getattr(channel, "name", "").lower() == raw.lower()
-                or str(getattr(channel, "id", "")) == raw.strip("<#>"),
-                interaction.guild.channels if interaction.guild else [],
-            )
-        elif annotation is bool:
-            value = raw.lower() in ("1", "true", "oui", "on", "yes", "y")
-        elif annotation is int:
-            try:
-                value = int(raw.strip().replace(" ", ""))
-            except (TypeError, ValueError):
-                raise ValueError(f"`{parameter.name}` doit être un nombre entier.")
-        elif annotation is float:
-            try:
-                value = float(raw.replace(",", "."))
-            except (TypeError, ValueError):
-                raise ValueError(f"`{parameter.name}` doit être un nombre.")
+    async def edit_original_response(self, *, content=None, embed=None, embeds=None, view=None, **extra):
+        if not self.response.message:
+            self.response.message = await _send(self.channel, content, embed=embed, embeds=embeds, view=view)
         else:
-            value = raw
-        values.append(value)
+            await self.response.message.edit(**_layout(content, embed, embeds, view), **extra)
+        return self.response.message
 
-    for parameter, value in zip(parameters, values):
-        setattr(interaction.namespace, parameter.name, value)
+
+async def _convert_one(ctx, param, annotation, raw):
+    if param.choices:
+        for choice in param.choices:
+            if raw.lower() in (choice.name.lower(), str(choice.value).lower()):
+                if "Choice" in str(annotation):
+                    return choice
+                if isinstance(annotation, enum.EnumMeta):
+                    return annotation[choice.name]
+                return choice.value
+        raise ValueError(f"choix possibles : {', '.join(c.name for c in param.choices)}")
+
+    kind = param.type
+    if kind is Opt.string:
+        return raw
+    if kind is Opt.integer:
+        value = int(raw)
+    elif kind is Opt.number:
+        value = float(raw.replace(",", "."))
+    elif kind is Opt.boolean:
+        if raw.lower() in ("oui", "true", "1", "on", "yes"):
+            return True
+        if raw.lower() in ("non", "false", "0", "off", "no"):
+            return False
+        raise ValueError("réponds par oui ou non")
+    elif kind is Opt.user:
+        if "Member" in str(annotation) and "User" not in str(annotation):
+            return await commands.MemberConverter().convert(ctx, raw)
+        try:
+            return await commands.MemberConverter().convert(ctx, raw)
+        except commands.BadArgument:
+            return await commands.UserConverter().convert(ctx, raw)
+    elif kind is Opt.role:
+        return await commands.RoleConverter().convert(ctx, raw)
+    elif kind is Opt.channel:
+        try:
+            return await commands.GuildChannelConverter().convert(ctx, raw)
+        except commands.BadArgument:
+            return await commands.ThreadConverter().convert(ctx, raw)
+    else:
+        raise ValueError("ce type d'argument n'est disponible qu'avec `/`")
+
+    if (param.min_value is not None and value < param.min_value) or (
+        param.max_value is not None and value > param.max_value
+    ):
+        raise ValueError(f"valeur entre {param.min_value} et {param.max_value}")
+    return value
+
+
+async def _convert(ctx, command, text):
+    lexer = shlex.shlex(text, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    lexer.quotes = '"'
+    lexer.escape = ""
+    params = command.parameters
+    signature = inspect.signature(command.callback, eval_str=True).parameters
+    values = {}
+
+    for index, param in enumerate(params):
+        rest = lexer.instream.read() if index == len(params) - 1 and param.type is Opt.string else None
+        if rest is not None:
+            raw = rest.strip() or None
+        elif param.type is Opt.attachment:
+            raw = None
+        else:
+            raw = lexer.get_token()
+
+        if param.type is Opt.attachment and ctx.message.attachments:
+            values[param.name] = ctx.message.attachments[0]
+        elif raw is None:
+            if param.required:
+                raise ValueError(f"argument manquant : `{param.display_name}`")
+        else:
+            values[param.name] = await _convert_one(ctx, param, signature[param.name].annotation, raw)
     return values
 
 
-def _get_parent_permissions(command: app_commands.Command):
-    parent = getattr(command, "parent", None)
-    permissions = []
-    while parent is not None:
-        parent_permissions = getattr(parent, "default_permissions", None)
-        if parent_permissions:
-            permissions.append(parent_permissions)
-        parent = getattr(parent, "parent", None)
-    return permissions
+async def _run(ctx, command, text):
+    interaction = PrefixInteraction(ctx, command)
+    bot = ctx.bot
+
+    if not await bot.tree.interaction_check(interaction):
+        return
+    groups, parent = [], command.parent
+    while parent:
+        groups.append(parent)
+        parent = parent.parent
+    root = groups[-1] if groups else command
+
+    if root.guild_only and not ctx.guild:
+        raise app_commands.NoPrivateMessage()
+    if root.default_permissions:
+        if not ctx.guild or not interaction.permissions.is_superset(root.default_permissions):
+            raise app_commands.MissingPermissions(["permissions du serveur"])
+
+    binding = command.binding
+    if isinstance(binding, commands.Cog):
+        if not await discord.utils.maybe_coroutine(binding.interaction_check, interaction):
+            return
+    for group in reversed(groups):
+        if not await discord.utils.maybe_coroutine(group.interaction_check, interaction):
+            return
+    for check in command.checks:
+        if not await discord.utils.maybe_coroutine(check, interaction):
+            raise app_commands.CheckFailure("tu ne peux pas utiliser cette commande ici")
+
+    values = await _convert(ctx, command, text)
+    interaction.namespace.__dict__.update(values)
+    args = (binding, interaction) if binding else (interaction,)
+    await command.callback(*args, **values)
 
 
-def register_slash_prefixes(bot: commands.Bot, prefix: str = "+"):
-    top_level = {}
-    for command in bot.tree.walk_commands():
-        if isinstance(command, app_commands.Command):
-            root_name = command.qualified_name.split()[0]
-            top_level.setdefault(root_name, []).append(command)
+def register_slash_prefixes(bot: commands.Bot):
+    """À appeler dans setup_hook, après le chargement des cogs."""
 
-    prefix_count = 0
-    for name, commands_found in top_level.items():
-        if bot.get_command(name):
-            continue
-
-        async def prefix_callback(ctx, *args, _commands=commands_found, _name=name, **kwargs):
-            del kwargs
-            command = _commands[0]
-
-            if len(_commands) > 1 or len(command.qualified_name.split()) > 1:
-                if not args:
-                    await ctx.send(f"❌ Sous-commande manquante pour `{prefix}{_name}`.")
+    def make_prefix(root):
+        async def callback(ctx, *, text: str = ""):
+            command = root
+            while isinstance(command, app_commands.Group):
+                word, _, text = text.strip().partition(" ")
+                child = command.get_command(word.lower())
+                if child is None:
+                    names = ", ".join(c.name for c in command.commands)
+                    await ctx.send(f"❌ Sous-commandes de `+{command.qualified_name}` : {names}")
                     return
-                sub_name = str(args[0]).lower()
-                command = next(
-                    (
-                        item for item in _commands
-                        if item.qualified_name.split()[-1].lower() == sub_name
-                    ),
-                    None,
-                )
-                if command is None:
-                    await ctx.send(f"❌ Sous-commande `{sub_name}` inconnue.")
-                    return
-                args = args[1:]
-
-            interaction = PrefixInteraction(ctx)
-            interaction.command = command
-
-            if ctx.guild:
-                try:
-                    if await bot.db.is_blacklisted(ctx.guild.id, ctx.author.id):
-                        await ctx.send("❌ Tu es blacklisté sur ce serveur.")
-                        return
-                except Exception:
-                    logging.exception("Unable to check prefix blacklist")
-
-            interaction_check = getattr(bot.tree, "interaction_check", None)
-            if interaction_check:
-                try:
-                    allowed = await interaction_check(interaction)
-                    if allowed is False:
-                        return
-                except Exception as error:
-                    await ctx.send(f"❌ Vérification de commande refusée : `{error}`")
-                    return
-
-            required_permissions = list(_get_parent_permissions(command))
-            command_permissions = getattr(command, "default_permissions", None)
-            if command_permissions:
-                required_permissions.append(command_permissions)
-            if ctx.guild:
-                user_permissions = getattr(ctx.author, "guild_permissions", None)
-                if user_permissions:
-                    for required in required_permissions:
-                        if not user_permissions.is_superset(required):
-                            await ctx.send("❌ Tu n’as pas les permissions requises pour cette commande.")
-                            return
-
-            for check in list(getattr(command, "checks", ()) or ()) + list(
-                getattr(getattr(command, "parent", None), "checks", ()) or ()
-            ):
-                try:
-                    allowed = await check(interaction)
-                    if allowed is False:
-                        await ctx.send("❌ Cette commande est restreinte.")
-                        return
-                except app_commands.CommandError as error:
-                    await ctx.send(f"❌ `{error}`")
-                    return
-                except Exception as error:
-                    await ctx.send(f"❌ Vérification refusée : `{error}`")
-                    return
-
+                command = child
             try:
-                values = await _convert_arguments(command, interaction, list(args))
-                callback = command.callback
-                binding = getattr(command, "binding", None)
-                signature = inspect.signature(callback)
-                first_parameter = next(iter(signature.parameters.values()), None)
-                if binding is not None and first_parameter and first_parameter.name in ("self", "cls"):
-                    callback = types.MethodType(callback, binding)
-                await callback(interaction, *values)
-            except discord.Forbidden:
-                await ctx.send(
-                    f"❌ Le bot n’a pas la permission Discord requise pour `{prefix}{_name}`."
-                )
-            except discord.HTTPException as error:
-                await ctx.send(f"❌ Discord a refusé `{prefix}{_name}` : `{error.text}`")
+                await _run(ctx, command, text.strip())
             except Exception as error:
-                logging.error("[PREFIX] Erreur dans %s%s : %s", prefix, _name, error, exc_info=True)
-                await ctx.send(f"❌ Impossible d’exécuter `{prefix}{_name}` : `{error}`")
+                if isinstance(error, app_commands.CommandInvokeError):
+                    error = error.original
+                logging.error("[PREFIX] +%s : %s", command.qualified_name, error, exc_info=True)
+                await ctx.send(
+                    f"❌ `+{command.qualified_name}` : {error}",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
 
-        bot.add_command(commands.command(name=name)(prefix_callback))
-        prefix_count += 1
+        return commands.Command(callback, name=root.name)
 
-    logging.info("✅ %s alias préfixés enregistrés.", prefix_count)
+    count = 0
+    for root in bot.tree.get_commands(type=discord.AppCommandType.chat_input):
+        if bot.get_command(root.name):
+            logging.warning("+%s existe déjà, alias ignoré", root.name)
+            continue
+        bot.add_command(make_prefix(root))
+        count += 1
+    logging.info("✅ %s alias préfixés enregistrés.", count)
