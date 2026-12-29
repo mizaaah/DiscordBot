@@ -12,8 +12,8 @@ OWNER_COMMANDS = [
     ("+ownerhelp", "Affiche cette aide owner (répond uniquement à toi, invisible pour les autres)."),
     ("+servers", "Liste tous les serveurs où le bot est installé."),
     ("+stats", "Statistiques globales du bot (serveurs, membres, latence, uptime)."),
-    ("+emergencyadmin [guild_id] [member_id]", "Donne temporairement les permissions Administrateur sur un serveur. Par défaut : le serveur actuel et toi."),
-    ("+removeadmin [guild_id] [member_id]", "Retire le rôle d'accès Administrateur d'urgence sur un serveur."),
+    ("+emergencyadmin [membre|role] [role]", "Exemples : `+emergencyadmin` pour toi, `+emergencyadmin @Role` pour toi, ou `+emergencyadmin @Membre @Role`. Sans rôle : crée « Accès Admin Urgence »."),
+    ("+removeadmin [membre] [role]", "Retire un rôle d'accès. Sans rôle : retire « Accès Admin Urgence » à toi."),
     ("+sync", "Resynchronise les commandes slash globalement (propagation Discord ~1h)."),
     ("+sync here", "Resynchronise les commandes slash instantanément sur CE serveur (pour tester sans attendre)."),
     ("+reload <cog>", "Recharge un cog à chaud sans redémarrer le bot (ex: +reload moderation)."),
@@ -116,48 +116,59 @@ class Owner(commands.Cog):
     async def owner_emergency_admin(
         self,
         ctx: commands.Context,
-        guild_id: int = None,
-        member_id: int = None,
+        member: str = None,
+        role: str = None,
     ):
-        guild = self.bot.get_guild(guild_id) if guild_id else ctx.guild
+        guild = ctx.guild
         if not guild:
-            return await ctx.send("❌ Serveur introuvable. Utilise `+emergencyadmin <guild_id>`.")
+            return await ctx.send("❌ Cette commande doit être utilisée dans le serveur concerné.")
 
-        target_id = member_id or ctx.author.id
-        member = guild.get_member(target_id)
-        if not member:
+        if member:
             try:
-                member = await guild.fetch_member(target_id)
-            except discord.HTTPException:
-                return await ctx.send(f"❌ Membre `{target_id}` introuvable sur **{guild.name}**.")
+                member = await commands.MemberConverter().convert(ctx, member)
+            except commands.BadArgument:
+                if role is None:
+                    role = member
+                    member = ctx.author
+                else:
+                    return await ctx.send("❌ Membre introuvable sur ce serveur.")
+        else:
+            member = ctx.author
+        if member.guild != guild:
+            return await ctx.send("❌ Ce membre n'appartient pas au serveur actuel.")
 
         if not guild.me.guild_permissions.manage_roles:
             return await ctx.send("❌ Le bot n'a pas la permission **Gérer les rôles** sur ce serveur.")
         if guild.owner_id == member.id:
             return await ctx.send(f"ℹ️ {member.mention} est déjà propriétaire de **{guild.name}** et possède l'administration.")
 
-        role = discord.utils.get(guild.roles, name="Accès Admin Urgence")
-        if role:
-            if role.managed:
-                return await ctx.send("❌ Le rôle d'urgence existant est géré par une intégration et ne peut pas être modifié.")
-        else:
+        if role is not None:
             try:
-                role = await guild.create_role(
-                    name="Accès Admin Urgence",
-                    permissions=discord.Permissions(administrator=True),
-                    colour=discord.Color.red(),
-                    hoist=True,
-                    mentionable=False,
-                    reason=f"Accès administrateur d'urgence demandé par {ctx.author}",
-                )
-            except discord.Forbidden:
-                return await ctx.send("❌ Discord refuse la création du rôle d'urgence.")
+                role = await commands.RoleConverter().convert(ctx, role)
+            except commands.BadArgument:
+                return await ctx.send("❌ Rôle introuvable sur ce serveur.")
+        else:
+            role = discord.utils.get(guild.roles, name="Accès Admin Urgence")
+            if role and role.managed:
+                return await ctx.send("❌ Le rôle d'urgence existant est géré par une intégration et ne peut pas être modifié.")
+            if role is None:
+                try:
+                    role = await guild.create_role(
+                        name="Accès Admin Urgence",
+                        permissions=discord.Permissions(administrator=True),
+                        colour=discord.Color.red(),
+                        hoist=True,
+                        mentionable=False,
+                        reason=f"Accès administrateur d'urgence demandé par {ctx.author}",
+                    )
+                except discord.Forbidden:
+                    return await ctx.send("❌ Discord refuse la création du rôle d'urgence.")
+
+        if role.managed:
+            return await ctx.send("❌ Ce rôle est géré par une intégration Discord et ne peut pas être attribué avec cette commande.")
 
         if guild.me.top_role and role >= guild.me.top_role:
-            try:
-                await role.edit(position=max(1, guild.me.top_role.position - 1))
-            except discord.HTTPException:
-                return await ctx.send("❌ Le rôle d'urgence est trop haut dans la hiérarchie des rôles.")
+            return await ctx.send("❌ Le rôle choisi est trop haut dans la hiérarchie des rôles du bot.")
 
         if role in member.roles:
             return await ctx.send(f"ℹ️ {member.mention} possède déjà **{role.name}** sur **{guild.name}**.")
@@ -171,31 +182,41 @@ class Owner(commands.Cog):
             return await ctx.send("❌ Impossible d'attribuer le rôle d'urgence. Vérifie la hiérarchie des rôles.")
 
         await ctx.send(
-            f"✅ {member.mention} possède maintenant l'accès administrateur d'urgence sur **{guild.name}** "
-            f"via `{role.name}`.\n"
-            f"Retire-le avec `+removeadmin {guild.id} {member.id}`."
+            f"✅ {member.mention} possède maintenant le rôle **{role.name}** sur **{guild.name}** "
+            f"via {role.mention}.\n"
+            f"Retire-le avec `+removeadmin {member.id} {role.id}`."
         )
 
     @commands.command(name="removeadmin")
     async def owner_remove_admin(
         self,
         ctx: commands.Context,
-        guild_id: int = None,
-        member_id: int = None,
+        member: str = None,
+        role: str = None,
     ):
-        guild = self.bot.get_guild(guild_id) if guild_id else ctx.guild
+        guild = ctx.guild
         if not guild:
-            return await ctx.send("❌ Serveur introuvable.")
+            return await ctx.send("❌ Cette commande doit être utilisée dans le serveur concerné.")
 
-        target_id = member_id or ctx.author.id
-        member = guild.get_member(target_id)
-        if not member:
+        if member:
             try:
-                member = await guild.fetch_member(target_id)
-            except discord.HTTPException:
-                return await ctx.send(f"❌ Membre `{target_id}` introuvable sur **{guild.name}**.")
+                member = await commands.MemberConverter().convert(ctx, member)
+            except commands.BadArgument:
+                if role is None:
+                    role = member
+                    member = ctx.author
+                else:
+                    return await ctx.send("❌ Membre introuvable sur ce serveur.")
+        else:
+            member = ctx.author
+        if role:
+            try:
+                role = await commands.RoleConverter().convert(ctx, role)
+            except commands.BadArgument:
+                return await ctx.send("❌ Rôle introuvable sur ce serveur.")
+        else:
+            role = discord.utils.get(guild.roles, name="Accès Admin Urgence")
 
-        role = discord.utils.get(guild.roles, name="Accès Admin Urgence")
         if not role:
             return await ctx.send(f"ℹ️ Aucun rôle d'urgence trouvé sur **{guild.name}**.")
         if role not in member.roles:
