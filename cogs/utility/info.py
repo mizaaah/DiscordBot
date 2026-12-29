@@ -79,7 +79,8 @@ HELP_PAGES = {
             "👋 **Accueil** *(via `/config`)* ➔ Titre, message, GIF et couleur de bienvenue\n"
             "📸 **Auto-Réactions** *(via `/config`)* ➔ Réactions automatiques sur photos et médias\n"
             "🔐 `/cmdperm` ➔ Verrouiller l'accès des commandes à certains rôles\n"
-            "🔔 `/notifications` ➔ Alertes automatiques Twitch et TikTok"
+            "🔔 `/notifications` ➔ Alertes automatiques Twitch et TikTok\n"
+            "🎟️ `/ticket [setup/close/claim/transcript]` ➔ Support, catégories, bannières & transcripts"
         )
     },
     "xp": {
@@ -433,7 +434,7 @@ class Info(commands.Cog):
             "automod": "security", "antiraid": "security", "antinuke": "security",
             
             "config": "config", "setup": "config", "autorole": "config", "tagrole": "config", "cmdperm": "config",
-            "notifications": "config",
+            "notifications": "config", "ticket": "config",
             
             "rank": "xp", "leaderboard": "xp", "setxp": "xp", "addxp": "xp", "resetxp": "xp", "xprole": "xp",
             

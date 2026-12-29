@@ -29,6 +29,16 @@ ALLOWED_AUTOMOD_SETTINGS = {
     "link_enabled", "link_action", "link_whitelist"
 }
 
+ALLOWED_TICKET_SETTINGS = {
+    "category_id", "staff_role_id", "log_channel_id",
+    "panel_message_id", "panel_channel_id",
+    "embed_color", "welcome_message", "categories",
+    "channel_name_format", "open_button_label", "open_button_emoji",
+    "close_button_label", "close_button_emoji",
+    "panel_title", "panel_desc", "questions",
+    "panel_banner", "welcome_banner", "ticket_guide"
+}
+
 ALLOWED_ANTIRAID_SETTINGS = {
     "enabled", "join_threshold", "join_window",
     "min_account_age", "action", "alert_channel_id", "lockdown_active"
@@ -49,6 +59,7 @@ class Database:
         self.db: aiosqlite.Connection = None
         self._guild_settings_cache = {}
         self._automod_cache = {}
+        self._ticket_cache = {}
         self._antiraid_cache = {}
         self._antinuke_cache = {}
 
@@ -265,6 +276,43 @@ class Database:
                 guild_id    INTEGER NOT NULL,
                 created_at  TEXT DEFAULT (datetime('now')),
                 data        TEXT NOT NULL
+            )""",
+            """CREATE TABLE IF NOT EXISTS ticket_config (
+                guild_id            INTEGER PRIMARY KEY,
+                category_id         INTEGER,
+                staff_role_id       INTEGER,
+                log_channel_id      INTEGER,
+                ticket_counter      INTEGER DEFAULT 0,
+                panel_message_id    INTEGER,
+                panel_channel_id    INTEGER,
+                embed_color         INTEGER DEFAULT 5793266,
+                welcome_message     TEXT,
+                categories          TEXT DEFAULT '[]',
+                channel_name_format TEXT DEFAULT '{category}-{number}',
+                open_button_label   TEXT DEFAULT 'Ouvrir un ticket',
+                open_button_emoji   TEXT DEFAULT '📩',
+                close_button_label  TEXT DEFAULT 'Fermer le ticket',
+                close_button_emoji  TEXT DEFAULT '🔒',
+                panel_title         TEXT,
+                panel_desc          TEXT,
+                panel_banner        TEXT,
+                welcome_banner      TEXT,
+                ticket_guide        TEXT,
+                questions           TEXT DEFAULT '{}'
+            )""",
+            """CREATE TABLE IF NOT EXISTS tickets (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id        INTEGER NOT NULL,
+                channel_id      INTEGER NOT NULL UNIQUE,
+                user_id         INTEGER NOT NULL,
+                ticket_number   INTEGER NOT NULL,
+                category        TEXT,
+                claimed_by      INTEGER,
+                status          TEXT DEFAULT 'open',
+                created_at      TEXT DEFAULT (datetime('now')),
+                closed_at       TEXT,
+                closed_by       INTEGER,
+                form_responses  TEXT
             )""",
             """CREATE TABLE IF NOT EXISTS stats_channels (
                 guild_id            INTEGER PRIMARY KEY,
@@ -491,16 +539,26 @@ class Database:
             "ALTER TABLE automod_config ADD COLUMN link_enabled INTEGER DEFAULT 0",
             "ALTER TABLE automod_config ADD COLUMN link_action TEXT DEFAULT 'warn'",
             "ALTER TABLE automod_config ADD COLUMN link_whitelist TEXT DEFAULT '[]'",
+            "ALTER TABLE ticket_config ADD COLUMN channel_name_format TEXT DEFAULT '{category}-{number}'",
+            "ALTER TABLE ticket_config ADD COLUMN open_button_label TEXT DEFAULT 'Ouvrir un ticket'",
+            "ALTER TABLE ticket_config ADD COLUMN open_button_emoji TEXT DEFAULT '📩'",
+            "ALTER TABLE ticket_config ADD COLUMN close_button_label TEXT DEFAULT 'Fermer le ticket'",
+            "ALTER TABLE ticket_config ADD COLUMN close_button_emoji TEXT DEFAULT '🔒'",
             "ALTER TABLE sanctions ADD COLUMN case_id INTEGER",
             "ALTER TABLE rr_panels ADD COLUMN exclusive INTEGER DEFAULT 0",
             "ALTER TABLE notification_feeds ADD COLUMN ping_role_id INTEGER",
             "ALTER TABLE notification_feeds ADD COLUMN embed_color TEXT",
+            "ALTER TABLE ticket_config ADD COLUMN questions TEXT DEFAULT '{}'",
+            "ALTER TABLE tickets ADD COLUMN form_responses TEXT",
             "ALTER TABLE guild_settings ADD COLUMN welcome_title TEXT",
             "ALTER TABLE guild_settings ADD COLUMN goodbye_title TEXT",
             "ALTER TABLE guild_settings ADD COLUMN autorole_bots_id INTEGER",
             "ALTER TABLE guild_settings ADD COLUMN tagrole_id INTEGER",
             "ALTER TABLE guild_settings ADD COLUMN tagrole_text TEXT DEFAULT '17th'",
             "ALTER TABLE guild_settings ADD COLUMN log_members_id INTEGER",
+            "ALTER TABLE ticket_config ADD COLUMN panel_banner TEXT",
+            "ALTER TABLE ticket_config ADD COLUMN welcome_banner TEXT",
+            "ALTER TABLE ticket_config ADD COLUMN ticket_guide TEXT",
         ]:
             try:
                 await self.db.execute(migration)
@@ -660,6 +718,81 @@ class Database:
             f"INSERT INTO automod_config (guild_id, {setting}) VALUES (?, ?)"
             f" ON CONFLICT(guild_id) DO UPDATE SET {setting} = excluded.{setting}",
             guild_id, value
+        )
+
+    # ── Tickets ───────────────────────────────────────────────────────────────
+
+    async def get_ticket_config(self, guild_id: int) -> dict:
+        if guild_id in self._ticket_cache:
+            return self._ticket_cache[guild_id]
+        row = await self._row("SELECT * FROM ticket_config WHERE guild_id = ?", guild_id)
+        if not row:
+            await self._exec("INSERT OR IGNORE INTO ticket_config (guild_id) VALUES (?)", guild_id)
+            row = await self._row("SELECT * FROM ticket_config WHERE guild_id = ?", guild_id)
+        raw_cats = json.loads(row.get("categories") or "[]")
+        row["categories"] = [{"name": c, "category_id": None} if isinstance(c, str) else c for c in raw_cats]
+        raw_q = row.get("questions")
+        if isinstance(raw_q, str):
+            try:
+                row["questions"] = json.loads(raw_q)
+            except Exception:
+                row["questions"] = {}
+        elif not isinstance(raw_q, dict):
+            row["questions"] = {}
+        self._ticket_cache[guild_id] = row
+        return row
+
+    async def update_ticket_config(self, guild_id: int, setting: str, value):
+        if setting not in ALLOWED_TICKET_SETTINGS:
+            raise ValueError(f"Paramètre '{setting}' non autorisé.")
+        if guild_id in self._ticket_cache:
+            self._ticket_cache[guild_id][setting] = value
+        if isinstance(value, (list, dict)):
+            value = json.dumps(value)
+        await self._exec(
+            f"INSERT INTO ticket_config (guild_id, {setting}) VALUES (?, ?)"
+            f" ON CONFLICT(guild_id) DO UPDATE SET {setting} = excluded.{setting}",
+            guild_id, value
+        )
+
+    async def increment_ticket_counter(self, guild_id: int) -> int:
+        await self._exec("INSERT OR IGNORE INTO ticket_config (guild_id) VALUES (?)", guild_id)
+        await self._exec(
+            "UPDATE ticket_config SET ticket_counter = ticket_counter + 1 WHERE guild_id = ?", guild_id
+        )
+        return await self._val("SELECT ticket_counter FROM ticket_config WHERE guild_id = ?", guild_id)
+
+    async def create_ticket(self, guild_id: int, channel_id: int, user_id: int, ticket_number: int, category: str = None, form_responses: dict = None):
+        responses_json = json.dumps(form_responses) if form_responses else None
+        await self._exec(
+            "INSERT INTO tickets (guild_id, channel_id, user_id, ticket_number, category, form_responses) VALUES (?, ?, ?, ?, ?, ?)",
+            guild_id, channel_id, user_id, ticket_number, category, responses_json
+        )
+
+    async def claim_ticket(self, channel_id: int, user_id: int):
+        await self._exec("UPDATE tickets SET claimed_by = ? WHERE channel_id = ?", user_id, channel_id)
+
+    async def unclaim_ticket(self, channel_id: int):
+        await self._exec("UPDATE tickets SET claimed_by = NULL WHERE channel_id = ?", channel_id)
+
+    async def get_ticket(self, channel_id: int) -> dict | None:
+        return await self._row("SELECT * FROM tickets WHERE channel_id = ?", channel_id)
+
+    async def get_user_open_ticket(self, guild_id: int, user_id: int, category: str = None) -> dict | None:
+        if category:
+            return await self._row(
+                "SELECT * FROM tickets WHERE guild_id = ? AND user_id = ? AND status = 'open' AND category = ?",
+                guild_id, user_id, category
+            )
+        return await self._row(
+            "SELECT * FROM tickets WHERE guild_id = ? AND user_id = ? AND status = 'open' AND (category IS NULL OR category = '')",
+            guild_id, user_id
+        )
+
+    async def close_ticket(self, channel_id: int, closed_by: int):
+        await self._exec(
+            "UPDATE tickets SET status = 'closed', closed_at = datetime('now'), closed_by = ? WHERE channel_id = ?",
+            closed_by, channel_id
         )
 
     # ── AntiNuke ──────────────────────────────────────────────────────────────
