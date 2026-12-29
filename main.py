@@ -6,6 +6,7 @@ import logging
 import logging.handlers
 import inspect
 import types
+from types import SimpleNamespace
 from typing import get_args, get_origin
 from pathlib import Path
 
@@ -113,13 +114,26 @@ class PrefixInteraction:
         self.guild = ctx.guild
         self.guild_id = ctx.guild.id if ctx.guild else None
         self.channel = ctx.channel
+        self.channel_id = ctx.channel.id if ctx.channel else None
         self.user = ctx.author
         self.author = ctx.author
         self.message = ctx.message
+        self.created_at = ctx.message.created_at
+        self.guild_permissions = getattr(ctx.author, "guild_permissions", None)
+        self.permissions = self.guild_permissions
+        self.app_permissions = getattr(ctx.guild, "me", None)
+        self.type = discord.InteractionType.command
+        self.data = {}
+        self.namespace = SimpleNamespace()
         self.locale = getattr(ctx, "locale", "fr")
         self.response = PrefixInteractionResponse(ctx)
         self.followup = PrefixInteractionFollowup(ctx)
         self.command = None
+
+    async def original_response(self):
+        if self.response.message:
+            return self.response.message
+        return None
 
     async def edit_original_response(self, *, content=None, embed=None, embeds=None, view=None, **kwargs):
         if embeds is not None:
