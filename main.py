@@ -226,7 +226,7 @@ class Bot(commands.Bot):
                     )
                     await ctx.send(f"❌ Impossible d’exécuter `+{_name}` : `{error}`")
 
-            prefix_command = commands.Command(name=name, callback=prefix_callback)
+            prefix_command = commands.Command(name=name, func=prefix_callback)
             self.add_command(prefix_command)
             logging.info(f"✅ Alias préfixé enregistré : +{name}")
 
