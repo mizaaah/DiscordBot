@@ -118,6 +118,7 @@ class PrefixInteraction:
         self.locale = getattr(ctx, "locale", "fr")
         self.response = PrefixInteractionResponse(ctx)
         self.followup = PrefixInteractionFollowup(ctx)
+        self.command = None
 
     async def edit_original_response(self, *, content=None, embed=None, embeds=None, view=None, **kwargs):
         if embeds is not None:
@@ -212,29 +213,56 @@ class Bot(commands.Bot):
                     args = args[1:]
 
                 interaction = PrefixInteraction(ctx)
-                values = self._convert_prefix_arguments(command, interaction, args)
-                await command.callback(interaction, *values)
+                interaction.command = command
+                try:
+                    values = await self._convert_prefix_arguments(command, interaction, args)
+                    await command.callback(interaction, *values)
+                except Exception as error:
+                    logging.error(
+                        "[PREFIX] Erreur dans +%s : %s",
+                        _name,
+                        error,
+                        exc_info=True,
+                    )
+                    await ctx.send(f"❌ Impossible d’exécuter `+{_name}` : `{error}`")
 
             prefix_command = commands.Command(name=name, callback=prefix_callback)
             self.add_command(prefix_command)
             logging.info(f"✅ Alias préfixé enregistré : +{name}")
 
     @staticmethod
-    def _resolve_member(guild: discord.Guild, raw: str):
+    async def _resolve_member(bot: commands.Bot, guild: discord.Guild, raw: str):
         if not guild:
             return None
         raw = raw.strip()
         if raw.startswith("<@") and raw.endswith(">"):
             raw = raw[2:-1].lstrip("!&")
         if raw.isdigit():
-            return guild.get_member(int(raw))
+            member = guild.get_member(int(raw))
+            if member:
+                return member
+            try:
+                return await guild.fetch_member(int(raw))
+            except (discord.NotFound, discord.HTTPException):
+                return None
         return discord.utils.find(
             lambda member: member.name.lower() == raw.lower()
             or (member.nick and member.nick.lower() == raw.lower()),
             guild.members,
         )
 
-    def _convert_prefix_arguments(self, command, interaction, args):
+    async def _resolve_user(bot: commands.Bot, raw: str):
+        raw = raw.strip()
+        if raw.startswith("<@") and raw.endswith(">"):
+            raw = raw[2:-1].lstrip("!&")
+        if raw.isdigit():
+            try:
+                return await bot.fetch_user(int(raw))
+            except (discord.NotFound, discord.HTTPException):
+                return None
+        return None
+
+    async def _convert_prefix_arguments(self, command, interaction, args):
         signature = inspect.signature(command.callback)
         parameters = list(signature.parameters.values())
         if parameters and parameters[0].name in ("interaction", "ctx"):
@@ -261,7 +289,9 @@ class Bot(commands.Bot):
             raw = " ".join(remaining) if parameter.annotation is str and index == len(parameters) - 1 else remaining.pop(0)
 
             if annotation is discord.Member:
-                value = self._resolve_member(interaction.guild, str(raw))
+                value = await self._resolve_member(interaction.bot, interaction.guild, str(raw))
+            elif annotation is discord.User:
+                value = await self._resolve_user(interaction.bot, str(raw))
             elif annotation is discord.Role:
                 value = discord.utils.find(
                     lambda role: role.name.lower() == str(raw).lower()
@@ -272,6 +302,12 @@ class Bot(commands.Bot):
                 value = discord.utils.find(
                     lambda channel: channel.name.lower() == str(raw).lower()
                     or str(channel.id) == str(raw).strip("<#>"),
+                    interaction.guild.channels if interaction.guild else [],
+                )
+            elif annotation in (discord.abc.GuildChannel, discord.CategoryChannel, discord.Thread):
+                value = discord.utils.find(
+                    lambda channel: getattr(channel, "name", "").lower() == str(raw).lower()
+                    or str(getattr(channel, "id", "")) == str(raw).strip("<#>"),
                     interaction.guild.channels if interaction.guild else [],
                 )
             elif annotation is bool:
