@@ -194,14 +194,12 @@ class Bot(commands.Bot):
     def _register_slash_prefixes(self):
         """Expose every registered slash command under the + prefix."""
         top_level = {}
+        prefix_count = 0
 
         for command in self.tree.walk_commands():
             if isinstance(command, app_commands.Command):
-                parts = command.qualified_name.split()
-                if len(parts) == 1:
-                    top_level.setdefault(parts[0], []).append(command)
-                else:
-                    top_level.setdefault(parts[0], []).append(command)
+                root_name = command.qualified_name.split()[0]
+                top_level.setdefault(root_name, []).append(command)
 
         for name, commands_found in top_level.items():
             if self.get_command(name):
@@ -230,6 +228,20 @@ class Bot(commands.Bot):
                 interaction = PrefixInteraction(ctx)
                 interaction.command = command
                 try:
+                    default_permissions = getattr(command, "default_permissions", None)
+                    if (
+                        ctx.guild
+                        and default_permissions
+                        and not ctx.author.guild_permissions.is_superset(default_permissions)
+                    ):
+                        await ctx.send("❌ Tu n’as pas les permissions requises pour cette commande.")
+                        return
+
+                    for check in getattr(command, "checks", ()) or ():
+                        if not await check(interaction):
+                            await ctx.send("❌ Cette commande est restreinte sur ce serveur.")
+                            return
+
                     values = await self._convert_prefix_arguments(command, interaction, args)
                     callback = command.callback
                     if inspect.ismethod(callback):
@@ -252,7 +264,9 @@ class Bot(commands.Bot):
 
             prefix_command = commands.command(name=name)(prefix_callback)
             self.add_command(prefix_command)
+            prefix_count += 1
             logging.info(f"✅ Alias préfixé enregistré : +{name}")
+        logging.info(f"✅ {prefix_count} alias préfixés enregistrés.")
 
     @staticmethod
     async def _resolve_member(bot: commands.Bot, guild: discord.Guild, raw: str):
@@ -269,9 +283,12 @@ class Bot(commands.Bot):
                 return await guild.fetch_member(int(raw))
             except (discord.NotFound, discord.HTTPException):
                 return None
+        raw_lower = raw.lower()
         return discord.utils.find(
-            lambda member: member.name.lower() == raw.lower()
-            or (member.nick and member.nick.lower() == raw.lower()),
+            lambda member:
+            member.name.lower() == raw_lower
+            or member.display_name.lower() == raw_lower
+            or (member.nick and member.nick.lower() == raw_lower),
             guild.members,
         )
 
@@ -284,6 +301,14 @@ class Bot(commands.Bot):
                 return await bot.fetch_user(int(raw))
             except (discord.NotFound, discord.HTTPException):
                 return None
+        if hasattr(bot, "users"):
+            raw_lower = raw.lower()
+            return discord.utils.find(
+                lambda user:
+                user.name.lower() == raw_lower
+                or (getattr(user, "global_name", None) or "").lower() == raw_lower,
+                bot.users,
+            )
         return None
 
     async def _convert_prefix_arguments(self, command, interaction, args):
@@ -298,10 +323,12 @@ class Bot(commands.Bot):
             if not remaining:
                 if parameter.default is not inspect.Parameter.empty:
                     values.append(parameter.default)
-                elif parameter.annotation is inspect.Parameter.empty or parameter.annotation is str:
+                elif parameter.annotation is str:
+                    raise ValueError(f"argument requis manquant : `{parameter.name}`")
+                elif parameter.annotation is inspect.Parameter.empty:
                     values.append("")
                 else:
-                    values.append(None)
+                    raise ValueError(f"argument requis manquant : `{parameter.name}`")
                 continue
 
             annotation = parameter.annotation
@@ -326,6 +353,19 @@ class Bot(commands.Bot):
                 value = discord.utils.find(
                     lambda channel: channel.name.lower() == str(raw).lower()
                     or str(channel.id) == str(raw).strip("<#>"),
+                    interaction.guild.channels if interaction.guild else [],
+                )
+            elif annotation in (
+                discord.VoiceChannel,
+                discord.StageChannel,
+                discord.ForumChannel,
+                discord.CategoryChannel,
+                discord.Thread,
+            ):
+                value = discord.utils.find(
+                    lambda channel:
+                    getattr(channel, "name", "").lower() == str(raw).lower()
+                    or str(getattr(channel, "id", "")) == str(raw).strip("<#>"),
                     interaction.guild.channels if interaction.guild else [],
                 )
             elif annotation in (discord.abc.GuildChannel, discord.CategoryChannel, discord.Thread):
