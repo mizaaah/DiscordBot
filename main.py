@@ -4,6 +4,8 @@ import sys
 import traceback
 import logging
 import logging.handlers
+import inspect
+from typing import get_args, get_origin
 from pathlib import Path
 
 import discord
@@ -31,6 +33,104 @@ class ErrorHelpView(discord.ui.View):
             await _open_ticket(interaction.client, interaction, category="Support")
         else:
             await interaction.response.send_message("Le système de tickets n'est pas disponible pour le moment.", ephemeral=True)
+
+
+class PrefixInteractionResponse:
+    def __init__(self, ctx: commands.Context):
+        self.ctx = ctx
+        self.done = False
+        self.message = None
+
+    def is_done(self):
+        return self.done
+
+    async def send_message(self, content=None, *, embed=None, embeds=None, view=None,
+                           ephemeral=False, tts=False, **kwargs):
+        del ephemeral, tts
+        if embeds is not None:
+            embed = embeds[0] if embeds else embed
+        if embed is not None:
+            from utils.embeds import embed_to_layout
+            view = embed_to_layout(embed)
+            embed = None
+        self.done = True
+        self.message = await self.ctx.send(content=content, embed=embed, view=view, **kwargs)
+        return self.message
+
+    async def defer(self, *, ephemeral=False, thinking=False):
+        del ephemeral, thinking
+        if getattr(self.ctx, "typing", None):
+            async with self.ctx.typing():
+                pass
+        self.done = True
+
+    async def edit_message(self, *, content=None, embed=None, embeds=None, view=None, **kwargs):
+        del kwargs
+        if embeds is not None:
+            embed = embeds[0] if embeds else embed
+        if embed is not None:
+            from utils.embeds import embed_to_layout
+            view = embed_to_layout(embed)
+            embed = None
+        self.done = True
+        if self.message:
+            return await self.message.edit(content=content, embed=embed, view=view)
+        self.message = await self.ctx.send(content=content, embed=embed, view=view)
+        return self.message
+
+    async def send_modal(self, modal):
+        del modal
+        self.done = True
+        self.message = await self.ctx.send(
+            "⚠️ Cette commande utilise une fenêtre interactive. "
+            "Utilise sa commande `/` associée pour ouvrir le formulaire."
+        )
+        return self.message
+
+
+class PrefixInteractionFollowup:
+    def __init__(self, ctx: commands.Context):
+        self.ctx = ctx
+
+    async def send(self, content=None, *, embed=None, embeds=None, view=None, ephemeral=False, **kwargs):
+        del ephemeral
+        if embeds is not None:
+            embed = embeds[0] if embeds else embed
+        if embed is not None:
+            from utils.embeds import embed_to_layout
+            view = embed_to_layout(embed)
+            embed = None
+        return await self.ctx.send(content=content, embed=embed, view=view, **kwargs)
+
+
+class PrefixInteraction:
+    """Minimal Interaction adapter that lets slash callbacks run from +commands."""
+
+    def __init__(self, ctx: commands.Context):
+        self.client = ctx.bot
+        self.bot = ctx.bot
+        self.guild = ctx.guild
+        self.guild_id = ctx.guild.id if ctx.guild else None
+        self.channel = ctx.channel
+        self.user = ctx.author
+        self.author = ctx.author
+        self.message = ctx.message
+        self.locale = getattr(ctx, "locale", "fr")
+        self.response = PrefixInteractionResponse(ctx)
+        self.followup = PrefixInteractionFollowup(ctx)
+        self.command = None
+
+    async def edit_original_response(self, *, content=None, embed=None, embeds=None, view=None, **kwargs):
+        if embeds is not None:
+            embed = embeds[0] if embeds else embed
+        if embed is not None:
+            from utils.embeds import embed_to_layout
+            view = embed_to_layout(embed)
+            embed = None
+        if self.response.message:
+            return await self.response.message.edit(content=content, embed=embed, view=view, **kwargs)
+        return await self.channel.send(content=content, embed=embed, view=view, **kwargs)
+
 
 class Bot(commands.Bot):
     def __init__(self):
@@ -74,6 +174,158 @@ class Bot(commands.Bot):
 
         await self.tree.sync()
         logging.info("✅ Slash commands synchronisées.")
+        self._register_slash_prefixes()
+
+    def _register_slash_prefixes(self):
+        """Expose every registered slash command under the + prefix."""
+        top_level = {}
+
+        for command in self.tree.walk_commands():
+            if isinstance(command, app_commands.Command):
+                parts = command.qualified_name.split()
+                if len(parts) == 1:
+                    top_level.setdefault(parts[0], []).append(command)
+                else:
+                    top_level.setdefault(parts[0], []).append(command)
+
+        for name, commands_found in top_level.items():
+            if self.get_command(name):
+                continue
+
+            async def prefix_callback(ctx, *args, _commands=commands_found, _name=name, **kwargs):
+                command = _commands[0]
+
+                if len(_commands) > 1 or len(command.qualified_name.split()) > 1:
+                    if not args:
+                        await ctx.send(
+                            f"❌ Sous-commande manquante pour `+{_name}`.",
+                        )
+                        return
+                    sub_name = str(args[0]).lower()
+                    command = next(
+                        (item for item in _commands
+                         if item.qualified_name.split()[-1].lower() == sub_name),
+                        None,
+                    )
+                    if command is None:
+                        await ctx.send(f"❌ Sous-commande `{sub_name}` inconnue.")
+                        return
+                    args = args[1:]
+
+                interaction = PrefixInteraction(ctx)
+                interaction.command = command
+                try:
+                    values = await self._convert_prefix_arguments(command, interaction, args)
+                    await command.callback(interaction, *values)
+                except Exception as error:
+                    logging.error(
+                        "[PREFIX] Erreur dans +%s : %s",
+                        _name,
+                        error,
+                        exc_info=True,
+                    )
+                    await ctx.send(f"❌ Impossible d’exécuter `+{_name}` : `{error}`")
+
+            prefix_command = commands.Command(name=name, func=prefix_callback)
+            self.add_command(prefix_command)
+            logging.info(f"✅ Alias préfixé enregistré : +{name}")
+
+    @staticmethod
+    async def _resolve_member(bot: commands.Bot, guild: discord.Guild, raw: str):
+        if not guild:
+            return None
+        raw = raw.strip()
+        if raw.startswith("<@") and raw.endswith(">"):
+            raw = raw[2:-1].lstrip("!&")
+        if raw.isdigit():
+            member = guild.get_member(int(raw))
+            if member:
+                return member
+            try:
+                return await guild.fetch_member(int(raw))
+            except (discord.NotFound, discord.HTTPException):
+                return None
+        return discord.utils.find(
+            lambda member: member.name.lower() == raw.lower()
+            or (member.nick and member.nick.lower() == raw.lower()),
+            guild.members,
+        )
+
+    async def _resolve_user(bot: commands.Bot, raw: str):
+        raw = raw.strip()
+        if raw.startswith("<@") and raw.endswith(">"):
+            raw = raw[2:-1].lstrip("!&")
+        if raw.isdigit():
+            try:
+                return await bot.fetch_user(int(raw))
+            except (discord.NotFound, discord.HTTPException):
+                return None
+        return None
+
+    async def _convert_prefix_arguments(self, command, interaction, args):
+        signature = inspect.signature(command.callback)
+        parameters = list(signature.parameters.values())
+        if parameters and parameters[0].name in ("interaction", "ctx"):
+            parameters = parameters[1:]
+
+        values = []
+        remaining = list(args)
+        for index, parameter in enumerate(parameters):
+            if not remaining:
+                if parameter.default is not inspect.Parameter.empty:
+                    values.append(parameter.default)
+                elif parameter.annotation is inspect.Parameter.empty or parameter.annotation is str:
+                    values.append("")
+                else:
+                    values.append(None)
+                continue
+
+            annotation = parameter.annotation
+            annotation_origin = get_origin(annotation)
+            if annotation_origin is not None:
+                annotation_args = get_args(annotation)
+                if annotation_args:
+                    annotation = annotation_args[0]
+            raw = " ".join(remaining) if parameter.annotation is str and index == len(parameters) - 1 else remaining.pop(0)
+
+            if annotation is discord.Member:
+                value = await self._resolve_member(interaction.bot, interaction.guild, str(raw))
+            elif annotation is discord.User:
+                value = await self._resolve_user(interaction.bot, str(raw))
+            elif annotation is discord.Role:
+                value = discord.utils.find(
+                    lambda role: role.name.lower() == str(raw).lower()
+                    or str(role.id) == str(raw).strip("<@&>"),
+                    interaction.guild.roles if interaction.guild else [],
+                )
+            elif annotation is discord.TextChannel:
+                value = discord.utils.find(
+                    lambda channel: channel.name.lower() == str(raw).lower()
+                    or str(channel.id) == str(raw).strip("<#>"),
+                    interaction.guild.channels if interaction.guild else [],
+                )
+            elif annotation in (discord.abc.GuildChannel, discord.CategoryChannel, discord.Thread):
+                value = discord.utils.find(
+                    lambda channel: getattr(channel, "name", "").lower() == str(raw).lower()
+                    or str(getattr(channel, "id", "")) == str(raw).strip("<#>"),
+                    interaction.guild.channels if interaction.guild else [],
+                )
+            elif annotation is bool:
+                value = str(raw).lower() in ("1", "true", "oui", "on", "yes", "y")
+            elif annotation is int:
+                try:
+                    value = int(str(raw).strip().replace(" ", ""))
+                except (TypeError, ValueError):
+                    value = 0
+            elif annotation is float:
+                try:
+                    value = float(str(raw).replace(",", "."))
+                except (TypeError, ValueError):
+                    value = 0.0
+            else:
+                value = raw
+            values.append(value)
+        return values
 
     async def on_ready(self):
         logging.info(f"🤖 Bot connecté : {self.user} (ID: {self.user.id})")
