@@ -336,6 +336,11 @@ class Bot(commands.Bot):
                 annotation_args = get_args(annotation)
                 if annotation_args:
                     annotation = annotation_args[0]
+            annotation_text = str(annotation)
+            if "Range" in annotation_text and "int" in annotation_text:
+                annotation = int
+            elif "Range" in annotation_text and "float" in annotation_text:
+                annotation = float
             raw = " ".join(remaining) if parameter.annotation is str and index == len(parameters) - 1 else remaining.pop(0)
 
             if annotation is discord.Member:
