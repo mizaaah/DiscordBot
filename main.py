@@ -259,7 +259,15 @@ class Bot(commands.Bot):
                         error,
                         exc_info=True,
                     )
-                    await ctx.send(f"❌ Impossible d’exécuter `+{_name}` : `{error}`")
+                    if isinstance(error, discord.Forbidden):
+                        await ctx.send(
+                            f"❌ Le bot n’a pas la permission Discord requise pour `+{_name}` "
+                            "(50013). Vérifiez les permissions du rôle du bot."
+                        )
+                    elif isinstance(error, discord.HTTPException):
+                        await ctx.send(f"❌ Discord a refusé `+{_name}` : `{error.text}`")
+                    else:
+                        await ctx.send(f"❌ Impossible d’exécuter `+{_name}` : `{error}`")
 
             prefix_command = commands.command(name=name)(prefix_callback)
             self.add_command(prefix_command)
@@ -331,16 +339,16 @@ class Bot(commands.Bot):
                 continue
 
             annotation = parameter.annotation
-            annotation_origin = get_origin(annotation)
-            if annotation_origin is not None:
-                annotation_args = get_args(annotation)
-                if annotation_args:
-                    annotation = annotation_args[0]
             annotation_text = str(annotation)
             if "Range" in annotation_text and "int" in annotation_text:
                 annotation = int
             elif "Range" in annotation_text and "float" in annotation_text:
                 annotation = float
+            annotation_origin = get_origin(annotation)
+            if annotation_origin is not None:
+                annotation_args = get_args(annotation)
+                if annotation_args:
+                    annotation = annotation_args[0]
             raw = " ".join(remaining) if parameter.annotation is str and index == len(parameters) - 1 else remaining.pop(0)
 
             if annotation is discord.Member:
