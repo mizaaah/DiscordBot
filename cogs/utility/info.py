@@ -17,7 +17,7 @@ HELP_PAGES = {
         "emoji": "🏠",
         "desc": "Sommaire et guide des commandes",
         "content": (
-            "### 🌟 Bienvenue sur le Centre d'Aide 17th !\n"
+            "### 🌟 Bienvenue sur le Centre d'Aide du Serveur !\n"
             "Choisis une catégorie dans le menu déroulant ci-dessous pour découvrir toutes les fonctionnalités.\n\n"
             "🛡️ **Modération** ➔ Nettoyage du chat, sanctions & expulsions\n"
             "🚨 **Sécurité** ➔ Audit de failles, Anti-Nuke, Anti-Raid & Backups\n"
@@ -78,7 +78,7 @@ HELP_PAGES = {
             "### ⚙️ Configuration & Gestion du Serveur\n"
             "🎛️ `/config` *(ou `/setup`)* ➔ Dashboard interactif pour tout configurer\n"
             "🎭 `/autorole [cible] [role]` ➔ Auto-rôles distincts pour humains et bots\n"
-            "🏷️ `/tagrole [config/disable/scan]` ➔ Rôle automatique pour porteurs du tag 17th\n"
+            "🏷️ `/tagrole [config/disable/scan]` ➔ Rôle automatique pour porteurs du tag du serveur\n"
             "🪵 **Logs Avancés** *(via `/config`)* ➔ 5 salons dédiés *(messages, vocal, mod, serveur, membres)*\n"
             "👋 **Accueil** *(via `/config`)* ➔ Titre, message, GIF et couleur de bienvenue\n"
             "📸 **Auto-Réactions** *(via `/config`)* ➔ Réactions automatiques sur photos et médias\n"
@@ -199,7 +199,7 @@ class HelpViewV2(discord.ui.LayoutView):
         bot_user = self.bot.user
         avatar_url = bot_user.display_avatar.url if bot_user else None
         header_text = (
-            f"# 📚 Centre d'Aide ✦ {bot_user.name if bot_user else '17th'}\n"
+            f"# 📚 Centre d'Aide ✦ {bot_user.name if bot_user else 'Yzaa'}\n"
             f"> Documentation interactive de l'ensemble des commandes.\n"
         )
         if avatar_url:

@@ -35,7 +35,7 @@ class Logs(commands.Cog):
         embed = discord.Embed(title=title, color=color, timestamp=datetime.now(timezone.utc))
         if description:
             embed.description = description
-        embed.set_footer(text="Système de Logs • 17th", icon_url=None)
+        embed.set_footer(text="Système de Logs", icon_url=None)
         return embed
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -105,7 +105,7 @@ class Logs(commands.Cog):
         embed.add_field(name="🛡️ Modérateur", value=f"{moderator.mention}", inline=True)
         embed.add_field(name="📊 Total",      value=f"`{total}` avertissement(s)", inline=True)
         embed.add_field(name="📝 Raison",     value=f"```{reason}```", inline=False)
-        embed.set_footer(text=f"ID Warn : #{warn_id} • Système de Logs • 17th")
+        embed.set_footer(text=f"ID Warn : #{warn_id} • Système de Logs • {guild.name}")
         embed.set_thumbnail(url=target.display_avatar.url)
         await self.send_log(guild, embed, log_type="mod")
 

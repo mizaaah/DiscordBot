@@ -199,7 +199,7 @@ class Database:
                 log_members_id      INTEGER,
                 levelup_channel_id  INTEGER,
                 tagrole_id          INTEGER,
-                tagrole_text        TEXT DEFAULT '17th'
+                tagrole_text        TEXT
             )""",
             """CREATE TABLE IF NOT EXISTS warnings (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -554,7 +554,7 @@ class Database:
             "ALTER TABLE guild_settings ADD COLUMN goodbye_title TEXT",
             "ALTER TABLE guild_settings ADD COLUMN autorole_bots_id INTEGER",
             "ALTER TABLE guild_settings ADD COLUMN tagrole_id INTEGER",
-            "ALTER TABLE guild_settings ADD COLUMN tagrole_text TEXT DEFAULT '17th'",
+            "ALTER TABLE guild_settings ADD COLUMN tagrole_text TEXT",
             "ALTER TABLE guild_settings ADD COLUMN log_members_id INTEGER",
             "ALTER TABLE ticket_config ADD COLUMN panel_banner TEXT",
             "ALTER TABLE ticket_config ADD COLUMN welcome_banner TEXT",

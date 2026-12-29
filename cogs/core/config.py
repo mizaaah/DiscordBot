@@ -7,6 +7,20 @@ from utils.embeds import error_embed, success_embed
 from utils.media import resolve_media_url
 
 
+def get_guild_tag(guild: discord.Guild) -> str:
+    if guild is None:
+        return ""
+    for attr in ("tag", "server_tag"):
+        value = getattr(guild, attr, None)
+        if value:
+            return str(value).strip()[:30]
+    primary_guild = getattr(guild, "primary_guild", None)
+    primary_tag = getattr(primary_guild, "tag", None) if primary_guild else None
+    if primary_tag:
+        return str(primary_tag).strip()[:30]
+    return str(guild.name).strip()[:30]
+
+
 def get_logs(bot: commands.Bot):
     return bot.get_cog("Logs")
 
@@ -25,7 +39,7 @@ class SetupCategorySelect(discord.ui.Select):
             discord.SelectOption(label="Logs Avancés",            value="logs",      emoji="🪵", description="4 salons dédiés (messages, voc, mod)",default=(current == "logs")),
             discord.SelectOption(label="Accueil & Bienvenue",      value="welcome",   emoji="👋", description="Message, image, titre et couleur",     default=(current == "welcome")),
             discord.SelectOption(label="Auto-Rôles (Membres/Bots)",value="autorole", emoji="🎭", description="Rôles automatiques distincts",       default=(current == "autorole")),
-            discord.SelectOption(label="Rôle Tag 17th",            value="tagrole",  emoji="🏷️", description="Rôle auto pour porteurs du tag",      default=(current == "tagrole")),
+            discord.SelectOption(label="Rôle Tag du Serveur",       value="tagrole",  emoji="🏷️", description="Rôle auto pour porteurs du tag",      default=(current == "tagrole")),
             discord.SelectOption(label="Signalements Staff",      value="report",    emoji="🚨", description="Salon de transmission des signalements",default=(current == "report")),
             discord.SelectOption(label="Système XP & Niveaux",    value="xp",        emoji="✨", description="Salon d'annonces de level up",         default=(current == "xp")),
             discord.SelectOption(label="Salons TempVoice",        value="tempvoice", emoji="🔊", description="Salons vocaux temporaires personnels",default=(current == "tempvoice")),
@@ -75,7 +89,7 @@ class SetupRoleSelect(discord.ui.RoleSelect):
         if self.setting_key == "autorole_bots_id":
             await view.refresh(interaction, f"Auto-rôle des bots défini sur {role.mention} ! 🎭")
         elif self.setting_key == "tagrole_id":
-            await view.refresh(interaction, f"Rôle du Tag 17th défini sur {role.mention} ! 🏷️")
+            await view.refresh(interaction, f"Rôle du Tag du Serveur défini sur {role.mention} ! 🏷️")
         else:
             await view.refresh(interaction, f"Auto-rôle des membres défini sur {role.mention} ! 🎭")
 
@@ -255,23 +269,23 @@ class SetupTagTextModal(discord.ui.Modal):
         style=discord.TextStyle.short,
         required=True,
         max_length=30,
-        placeholder="ex: 17th"
+        placeholder="Ex: Yzaa"
     )
 
-    def __init__(self, setup_view: "SetupView", current: str = "17th"):
+    def __init__(self, setup_view: "SetupView", current: str = None):
         super().__init__(title="Configuration du Tag")
         self._setup_view = setup_view
         if current:
             self.tag_input.default = current
 
     async def on_submit(self, interaction: discord.Interaction):
-        value = self.tag_input.value.strip() or "17th"
+        value = self.tag_input.value.strip() or get_guild_tag(interaction.guild)
         await interaction.client.db.update_guild_setting(interaction.guild.id, "tagrole_text", value)
         await self._setup_view.refresh(interaction, f"Tag défini sur `{value}` ! 🏷️")
 
 
 class SetupTagTextButton(discord.ui.Button):
-    def __init__(self, current: str = "17th"):
+    def __init__(self, current: str = None):
         super().__init__(label="Modifier le Tag", emoji="🏷️", style=discord.ButtonStyle.secondary, row=2)
         self.current = current
 
@@ -298,7 +312,7 @@ class SetupTagScanButton(discord.ui.Button):
         if not role or interaction.guild.me.top_role <= role:
             return await view.refresh(interaction, "❌ Le rôle configuré est inaccessible ou supérieur au bot.")
 
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(interaction.guild)
         added = 0
         removed = 0
         for m in interaction.guild.members:
@@ -813,7 +827,7 @@ class SetupLogsCategorySelect(discord.ui.ChannelSelect):
             ),
             color=welcome_color
         )
-        msg_embed.set_footer(text="Système de Logs • 17th")
+        msg_embed.set_footer(text="Système de Logs")
         
         voc_embed = discord.Embed(
             title="🔊 Logs Vocaux",
@@ -827,7 +841,7 @@ class SetupLogsCategorySelect(discord.ui.ChannelSelect):
             ),
             color=welcome_color
         )
-        voc_embed.set_footer(text="Système de Logs • 17th")
+        voc_embed.set_footer(text="Système de Logs")
         
         mod_embed = discord.Embed(
             title="🔨 Logs Modération",
@@ -842,7 +856,7 @@ class SetupLogsCategorySelect(discord.ui.ChannelSelect):
             ),
             color=welcome_color
         )
-        mod_embed.set_footer(text="Système de Logs • 17th")
+        mod_embed.set_footer(text="Système de Logs")
         
         srv_embed = discord.Embed(
             title="⚙️ Logs Serveur",
@@ -855,7 +869,7 @@ class SetupLogsCategorySelect(discord.ui.ChannelSelect):
             ),
             color=welcome_color
         )
-        srv_embed.set_footer(text="Système de Logs • 17th")
+        srv_embed.set_footer(text="Système de Logs")
         
         mbr_embed = discord.Embed(
             title="👥 Logs Membres",
@@ -870,7 +884,7 @@ class SetupLogsCategorySelect(discord.ui.ChannelSelect):
             ),
             color=welcome_color
         )
-        mbr_embed.set_footer(text="Système de Logs • 17th")
+        mbr_embed.set_footer(text="Système de Logs")
 
         try:
             await ch_msg.send(embed=msg_embed)
@@ -970,7 +984,7 @@ class SetupView(discord.ui.LayoutView):
             f"> **Configuration :** `{active_count}/{total_modules} modules actifs` — **{pct}%**\n"
             f"> `{bar}`\n"
             f"> 🛡️ **Défense :** {'🟢' if is_am else '⚪'} AutoMod · {'🟢' if is_ar else '⚪'} Anti-Raid · {'🟢' if is_an else '⚪'} Anti-Nuke\n"
-            f"> ⚙️ **Gestion :** {'🟢' if is_logs else '⚪'} Logs · {'🟢' if is_welc else '⚪'} Accueil · {'🟢' if is_arole else '⚪'} Auto-Rôle · {'🟢' if is_tagrole else '⚪'} Tag 17th\n"
+            f"> ⚙️ **Gestion :** {'🟢' if is_logs else '⚪'} Logs · {'🟢' if is_welc else '⚪'} Accueil · {'🟢' if is_arole else '⚪'} Auto-Rôle · {'🟢' if is_tagrole else '⚪'} Tag du Serveur\n"
             f"> 🌟 **Communauté :** {'🟢' if is_xp else '⚪'} XP · {'🟢' if is_tv else '⚪'} TempVoice · {'🟢' if is_stats else '⚪'} Stats · {'🟢' if is_areact else '⚪'} Auto-Réact · {'🟢' if is_rep else '⚪'} Reports"
         )
         cont.add_item(discord.ui.TextDisplay(kpi_text))
@@ -993,7 +1007,7 @@ class SetupView(discord.ui.LayoutView):
         ar_str = f"{ar_human.mention if ar_human else 'Non défini'} & {ar_bot.mention if ar_bot else 'Non défini'}"
         tag_role_id = settings.get("tagrole_id")
         tag_role_obj = guild.get_role(tag_role_id) if tag_role_id else None
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(guild)
         tag_str = f"{tag_role_obj.mention} `[{tag_text}]`" if tag_role_obj else "Non configuré"
         
         gest_text = (
@@ -1138,7 +1152,7 @@ class SetupView(discord.ui.LayoutView):
 
         elif category == "tagrole":
             r_tag = role(settings.get('tagrole_id'))
-            tag_text = settings.get("tagrole_text") or "17th"
+            tag_text = settings.get("tagrole_text") or get_guild_tag(interaction.guild)
             tag_members_count = 0
             role_obj = interaction.guild.get_role(settings.get('tagrole_id')) if settings.get('tagrole_id') else None
             role_members_count = len(role_obj.members) if role_obj else 0

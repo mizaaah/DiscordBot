@@ -6,13 +6,28 @@ from utils.colors import Colors
 from utils.embeds import success_embed, error_embed
 
 
+def get_guild_tag(guild: discord.Guild) -> str:
+    """Retourne le tag Discord officiel du serveur, sinon son nom."""
+    if guild is None:
+        return ""
+    for attr in ("tag", "server_tag"):
+        value = getattr(guild, attr, None)
+        if value:
+            return str(value).strip()[:30]
+    primary_guild = getattr(guild, "primary_guild", None)
+    primary_tag = getattr(primary_guild, "tag", None) if primary_guild else None
+    if primary_tag:
+        return str(primary_tag).strip()[:30]
+    return str(guild.name).strip()[:30]
+
+
 def member_has_tag(member: discord.Member, tag: str, guild: discord.Guild) -> bool:
     """Vérifie si un membre porte le tag Discord Server/Clan, ou dans son pseudo / statut."""
     t = tag.lower().strip()
     if not t:
         return False
 
-    # 1. Discord Server Clan / Guild Tag officiel (ex: mizaaah 🌙 17th)
+    # 1. Discord Server Clan / Guild Tag officiel
     if hasattr(member, "primary_guild") and member.primary_guild:
         pg = member.primary_guild
         pg_tag = getattr(pg, "tag", None)
@@ -120,7 +135,7 @@ class TagRole(commands.Cog):
         if not role_id:
             return
 
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(after.guild)
         await self._sync_member(after, role_id, tag_text)
 
     @commands.Cog.listener()
@@ -133,7 +148,7 @@ class TagRole(commands.Cog):
         if not role_id:
             return
 
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(after.guild)
         await self._sync_member(after, role_id, tag_text)
 
     @commands.Cog.listener()
@@ -146,7 +161,7 @@ class TagRole(commands.Cog):
         if not role_id:
             return
 
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(member.guild)
         await self._sync_member(member, role_id, tag_text)
 
     # ── Synchronisation périodique ──────────────────────────────────────────
@@ -162,7 +177,7 @@ class TagRole(commands.Cog):
                 if not role_id:
                     continue
 
-                tag_text = settings.get("tagrole_text") or "17th"
+                tag_text = settings.get("tagrole_text") or get_guild_tag(guild)
                 role = guild.get_role(role_id)
                 if not role or guild.me.top_role <= role:
                     continue
@@ -179,15 +194,17 @@ class TagRole(commands.Cog):
 
     # ── Commandes Slash ──────────────────────────────────────────────────────
 
-    tagrole = app_commands.Group(name="tagrole", description="Gestion du rôle automatique lié au tag 17th")
+    tagrole = app_commands.Group(name="tagrole", description="Gestion du rôle automatique lié au tag du serveur")
 
     @tagrole.command(name="config", description="Configure le rôle attribué à ceux qui portent le tag")
     @app_commands.describe(
         role="Le rôle à donner automatiquement",
-        tag="Le tag à surveiller (par défaut: 17th)"
+        tag="Le tag à surveiller (par défaut: le nom du serveur)"
     )
     @app_commands.default_permissions(manage_guild=True)
-    async def tagrole_config(self, interaction: discord.Interaction, role: discord.Role, tag: str = "17th"):
+    async def tagrole_config(self, interaction: discord.Interaction, role: discord.Role, tag: str = None):
+        if tag is None:
+            tag = get_guild_tag(interaction.guild)
         if interaction.guild.me.top_role <= role:
             return await interaction.response.send_message(
                 embed=error_embed("❌ Ce rôle est supérieur ou égal au rôle le plus élevé du bot."),
@@ -229,7 +246,7 @@ class TagRole(commands.Cog):
     async def tagrole_status(self, interaction: discord.Interaction):
         settings = await self.bot.db.get_guild_settings(interaction.guild.id)
         role_id = settings.get("tagrole_id")
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(interaction.guild)
 
         role = interaction.guild.get_role(role_id) if role_id else None
         role_str = role.mention if role else "❌ Non configuré"
@@ -266,7 +283,7 @@ class TagRole(commands.Cog):
                 ephemeral=True
             )
 
-        tag_text = settings.get("tagrole_text") or "17th"
+        tag_text = settings.get("tagrole_text") or get_guild_tag(interaction.guild)
         role = interaction.guild.get_role(role_id)
         if not role:
             return await interaction.response.send_message(
