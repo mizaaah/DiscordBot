@@ -333,40 +333,6 @@ class TicketOpenView(discord.ui.View):
         cats = [c for c in (categories or []) if c]
         if cats:
             self.add_item(TicketCategorySelect(bot, cats))
-        if button_label:
-            self.open_button.label = button_label[:80]
-
-    @discord.ui.button(
-        label="Ouvrir un ticket",
-        emoji="📩",
-        style=discord.ButtonStyle.primary,
-        custom_id="ticket_open_btn_persistent",
-        row=1
-    )
-    async def open_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        config = await self.bot.db.get_ticket_config(interaction.guild.id)
-        cats = [c for c in (config.get("categories") or []) if c]
-        questions = config.get("questions") or {}
-        if isinstance(questions, str):
-            try:
-                questions = json.loads(questions)
-            except Exception:
-                questions = {}
-
-        if cats:
-            view = discord.ui.View(timeout=60)
-            view.add_item(TicketCategorySelect(self.bot, cats))
-            await interaction.response.send_message(
-                "👇 **Choisis la catégorie de ton ticket dans le menu ci-dessous :**",
-                view=view,
-                ephemeral=True
-            )
-        else:
-            global_qs = questions.get("__global__")
-            if global_qs:
-                await interaction.response.send_modal(TicketFormModal(self.bot, global_qs))
-            else:
-                await _open_ticket(self.bot, interaction)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
