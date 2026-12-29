@@ -218,12 +218,15 @@ class Bot(commands.Bot):
                 try:
                     values = await self._convert_prefix_arguments(command, interaction, args)
                     callback = command.callback
-                    first_parameter = next(iter(inspect.signature(callback).parameters.values()), None)
-                    if first_parameter and first_parameter.name in ("self", "cls"):
+                    if inspect.ismethod(callback):
+                        await callback(interaction, *values)
+                    else:
                         binding = getattr(command, "binding", None)
                         if binding is not None:
                             callback = types.MethodType(callback, binding)
-                    await callback(interaction, *values)
+                            await callback(interaction, *values)
+                        else:
+                            await callback(interaction, *values)
                 except Exception as error:
                     logging.error(
                         "[PREFIX] Erreur dans +%s : %s",

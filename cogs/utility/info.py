@@ -26,6 +26,9 @@ HELP_PAGES = {
             "🎭 **Communauté** ➔ Vocaux temporaires, Reaction Roles & Giveaways\n"
             "ℹ️ **Utilitaires** ➔ Profils membres, infos serveur & embeds\n"
             "👑 **Administration** ➔ Gestion propriétaire & whitelist\n\n"
+            "## 🔄 Préfixe `+`\n"
+            "Toutes les commandes `/` peuvent aussi être utilisées avec `+`.\n"
+            "Exemple : `/warn @membre raison` = `+warn @membre raison`\n\n"
             "👇 *Utilise le menu déroulant ci-dessous pour explorer chaque section.*"
         )
     },
@@ -35,6 +38,7 @@ HELP_PAGES = {
         "desc": "Nettoyage, expulsions, mutes et bans",
         "content": (
             "### 🛡️ Commandes de Modération\n"
+            "> 💡 Remplace `/` par `+` pour toutes ces commandes.\n"
             "🧹 `/clear [nombre]` ➔ Suppression filtrée *(membres, bots, liens, images, texte)*\n"
             "🔨 `/ban [membre]` ➔ Bannir un membre du serveur\n"
             "🔓 `/unban [id]` ➔ Révoquer un bannissement\n"
