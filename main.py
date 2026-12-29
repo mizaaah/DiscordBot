@@ -5,6 +5,7 @@ import traceback
 import logging
 import logging.handlers
 import inspect
+import types
 from typing import get_args, get_origin
 from pathlib import Path
 
@@ -216,7 +217,13 @@ class Bot(commands.Bot):
                 interaction.command = command
                 try:
                     values = await self._convert_prefix_arguments(command, interaction, args)
-                    await command.callback(interaction, *values)
+                    callback = command.callback
+                    first_parameter = next(iter(inspect.signature(callback).parameters.values()), None)
+                    if first_parameter and first_parameter.name in ("self", "cls"):
+                        binding = getattr(command, "binding", None)
+                        if binding is not None:
+                            callback = types.MethodType(callback, binding)
+                    await callback(interaction, *values)
                 except Exception as error:
                     logging.error(
                         "[PREFIX] Erreur dans +%s : %s",
@@ -265,8 +272,8 @@ class Bot(commands.Bot):
     async def _convert_prefix_arguments(self, command, interaction, args):
         signature = inspect.signature(command.callback)
         parameters = list(signature.parameters.values())
-        if parameters and parameters[0].name in ("interaction", "ctx"):
-            parameters = parameters[1:]
+        while parameters and parameters[0].name in ("self", "cls", "interaction", "ctx"):
+            parameters.pop(0)
 
         values = []
         remaining = list(args)
