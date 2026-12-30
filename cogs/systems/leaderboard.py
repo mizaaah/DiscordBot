@@ -42,7 +42,7 @@ class Leaderboard(discord.ui.LayoutView):
         self.bot = bot
         self.guild = guild
         self.author_id = author_id
-        self.kind = "messages"
+        self.kind = "xp"
         self.period = "30"
         self.page = 0
         self.total = 1
@@ -58,6 +58,22 @@ class Leaderboard(discord.ui.LayoutView):
         if scores:
             return [(user, score, "") for user, score in scores]
 
+        if self.kind == "vocal":
+            active = [
+                (member.id, 0)
+                for channel in [
+                    *self.guild.voice_channels,
+                    *self.guild.stage_channels,
+                ]
+                if channel != self.guild.afk_channel
+                for member in channel.members
+                if (
+                    not member.bot
+                    and member.voice
+                    and not member.voice.self_deaf
+                )
+            ]
+            return active
         if self.kind == "messages":
             data = await self.bot.db.get_leaderboard(self.guild.id, 1000)
             return [
