@@ -140,21 +140,23 @@ class LeaderboardView(discord.ui.View):
     async def prev(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.page -= 1
         self._update_buttons()
+        await interaction.response.defer()
         try:
             file = await self._build_card()
-            await interaction.response.edit_message(attachments=[file], embed=None, view=self)
+            await interaction.edit_original_response(attachments=[file], embed=None, view=self)
         except Exception:
-            await interaction.response.edit_message(embed=self._build_embed(), view=self)
+            await interaction.edit_original_response(embed=self._build_embed(), attachments=[], view=self)
 
     @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
     async def next(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.page += 1
         self._update_buttons()
+        await interaction.response.defer()
         try:
             file = await self._build_card()
-            await interaction.response.edit_message(attachments=[file], embed=None, view=self)
+            await interaction.edit_original_response(attachments=[file], embed=None, view=self)
         except Exception:
-            await interaction.response.edit_message(embed=self._build_embed(), view=self)
+            await interaction.edit_original_response(embed=self._build_embed(), attachments=[], view=self)
 
     @discord.ui.button(label="1/1", style=discord.ButtonStyle.primary, disabled=True)
     async def page_label(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -285,16 +287,17 @@ class XP(commands.Cog):
         if not rows:
             return await interaction.response.send_message(embed=error_embed(t(lang, "xp.lb_empty")), ephemeral=True)
 
+        await interaction.response.defer()
         own_rank = await self.bot.db.get_rank(interaction.guild.id, interaction.user.id)
         if not any(row["user_id"] == interaction.user.id for row in rows):
             own_rank = None
         view  = LeaderboardView(rows, interaction.guild, lang, own_rank=own_rank)
         try:
             file = await view._build_card()
-            await interaction.response.send_message(file=file, view=view)
+            await interaction.followup.send(file=file, view=view)
         except Exception:
             embed = view._build_embed()
-            await interaction.response.send_message(embed=embed, view=view)
+            await interaction.followup.send(embed=embed, view=view)
 
     # ── Admin XP commands ─────────────────────────────────────────────────────
 
