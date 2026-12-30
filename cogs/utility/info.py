@@ -155,6 +155,8 @@ HELP_PAGES = {
             "📜 `/giveaway list` ➔ Liste des concours actuellement actifs\n"
             "🎟️ `/ticket add [membre]` ➔ Donner l'accès à un membre @user dans le ticket\n"
             "🎟️ `/ticket remove [membre]` ➔ Retirer l'accès d'un membre @user du ticket\n"
+            "➕ `/add [membre]` ➔ Raccourci pour ajouter un @user au ticket actuel\n"
+            "➖ `/remove [membre]` ➔ Raccourci pour retirer un @user du ticket actuel\n"
             "🎟️ `/ticket claim` ➔ Prendre en charge le ticket\n"
             "🎟️ `/ticket unclaim` ➔ Quitter la prise en charge du ticket\n"
             "⭐ `/starboard` ➔ Salon vitrine des messages les plus étoilés\n"

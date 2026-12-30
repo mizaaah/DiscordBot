@@ -1697,6 +1697,16 @@ class Tickets(commands.Cog):
         await interaction.channel.set_permissions(membre, overwrite=None)
         await interaction.response.send_message(f"✅ {membre.mention} a été retiré du ticket.")
 
+    @app_commands.command(name="add", description="Ajoute un membre au ticket actuel")
+    @app_commands.describe(membre="Membre à ajouter au ticket")
+    async def add_member_shortcut(self, interaction: discord.Interaction, membre: discord.Member):
+        await self.ticket_cmd_add(interaction, membre)
+
+    @app_commands.command(name="remove", description="Retire un membre du ticket actuel")
+    @app_commands.describe(membre="Membre à retirer du ticket")
+    async def remove_member_shortcut(self, interaction: discord.Interaction, membre: discord.Member):
+        await self.ticket_cmd_remove(interaction, membre)
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Tickets(bot))
