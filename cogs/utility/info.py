@@ -153,8 +153,6 @@ HELP_PAGES = {
             "🚫 `/bl add [membre]` ➔ Bloquer un utilisateur (blacklist)\n"
             "✅ `/bl remove [membre]` ➔ Débloquer un utilisateur\n"
             "📋 `/bl list` ➔ Voir la liste des blacklistés\n"
-            "⚡ `/reload [module]` ➔ Recharger un module à chaud\n"
-            "🔌 `/shutdown` ➔ Éteindre le bot proprement"
         )
     }
 }
@@ -460,7 +458,7 @@ class Info(commands.Cog):
             "userinfo": "utility", "serverinfo": "utility", "botinfo": "utility", "avatar": "utility",
             "roleinfo": "utility", "embed": "utility",
             
-            "wl": "admin", "bl": "admin", "reload": "admin", "shutdown": "admin"
+            "wl": "admin", "bl": "admin"
         }
         
         page = "home"
