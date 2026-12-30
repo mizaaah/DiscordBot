@@ -197,15 +197,15 @@ class TempVoiceControlView(discord.ui.LayoutView):
         self.btn_report.callback = self._cb_report
         
         self.select_action = discord.ui.Select(
-            placeholder="⚙️ Autres paramètres avancés...",
+            placeholder="Paramètres du salon",
             custom_id="tv_action_select",
             options=[
-                discord.SelectOption(label="Masquer / Afficher", emoji="👁️", value="hide"),
-                discord.SelectOption(label="Rendre Privé / Public", emoji="🔐", value="private"),
-                discord.SelectOption(label="Renommer le salon", emoji="✏️", value="rename"),
-                discord.SelectOption(label="Modifier la limite", emoji="👥", value="limit"),
-                discord.SelectOption(label="Autoriser un membre", emoji="➕", value="allow"),
-                discord.SelectOption(label="Supprimer le salon", emoji="🗑️", value="delete"),
+                discord.SelectOption(label="Masquer / Afficher", value="hide"),
+                discord.SelectOption(label="Privé / Public", value="private"),
+                discord.SelectOption(label="Renommer", value="rename"),
+                discord.SelectOption(label="Modifier la limite", value="limit"),
+                discord.SelectOption(label="Autoriser", value="allow"),
+                discord.SelectOption(label="Supprimer", value="delete"),
             ]
         )
         self.select_action.callback = self._cb_select
@@ -230,11 +230,11 @@ class TempVoiceControlView(discord.ui.LayoutView):
         allowed = json.loads(row.get("allowed_users") or "[]")
 
         if locked and hidden:
-            color = Colors.ERROR.value
+            color = 0xA8ADB3
         elif locked or hidden:
-            color = Colors.WARNING.value
+            color = 0xC0C4C8
         else:
-            color = Colors.SUCCESS.value
+            color = 0xD8DADD
 
         owner_name = owner.display_name if owner else t(lang, "tv.unknown")
         locked_txt = t(lang, "tv.locked") if locked else t(lang, "tv.unlocked")
@@ -245,23 +245,22 @@ class TempVoiceControlView(discord.ui.LayoutView):
         limit_str = f"{len(members)}/{limit}" if limit else f"{len(members)}/∞"
 
         header = f"# 🎙️ Salon de {owner_name}\n"
-        header += f"> **{locked_txt}** • **{hidden_txt}**\n\n"
-        header += f"👑 **Propriétaire:** {owner.mention if owner else '❓'}\n"
-        header += f"👥 **Membres:** {limit_str}\n"
+        header += f"**{locked_txt}** · **{hidden_txt}** · **{limit_str} membres**\n"
 
         if members:
-            header += f"\n🎶 **Dans le salon:**\n> {' '.join(m.mention for m in members[:10])}\n"
+            header += f"\n{' '.join(m.mention for m in members[:12])}\n"
             
         if allowed:
-            header += f"\n✅ **Autorisés:**\n> {' '.join(f'<@{uid}>' for uid in allowed[:15])}\n"
-            
-        header += f"\n*Seul le propriétaire peut modifier ce salon*"
+            header += f"\n**Autorisés:** {' '.join(f'<@{uid}>' for uid in allowed[:8])}\n"
 
         cont = discord.ui.Container(accent_color=color)
         cont.add_item(discord.ui.TextDisplay(header))
-        
-        cont.add_item(discord.ui.ActionRow(self.btn_kick, self.btn_ban, self.btn_lock))
-        cont.add_item(discord.ui.ActionRow(self.btn_invite, self.btn_transfer, self.btn_report))
+
+        self.btn_kick.label = "Expulser"
+        self.btn_ban.label = "Bannir"
+        self.btn_lock.label = "Verrouiller" if not locked else "Déverrouiller"
+        cont.add_item(discord.ui.ActionRow(self.btn_lock, self.btn_invite, self.btn_transfer))
+        cont.add_item(discord.ui.ActionRow(self.btn_kick, self.btn_ban))
         cont.add_item(discord.ui.ActionRow(self.select_action))
         
         self.add_item(cont)
