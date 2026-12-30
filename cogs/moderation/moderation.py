@@ -488,7 +488,20 @@ class Moderation(commands.Cog):
         if applied_filters:
             msg_text += f"\n-# **Filtres :** {', '.join(applied_filters)}"
 
-        await interaction.followup.send(embed=success_embed(msg_text), ephemeral=True)
+        confirmation = await interaction.followup.send(embed=success_embed(msg_text), ephemeral=True)
+
+        # Avec la variante +clear, supprimer la commande et sa confirmation.
+        prefix_message = getattr(interaction, "message", None)
+        if prefix_message is not None and getattr(interaction.response, "ctx", None) is not None:
+            try:
+                await prefix_message.delete(delay=3)
+            except discord.HTTPException:
+                pass
+            if confirmation is not None:
+                try:
+                    await confirmation.delete(delay=3)
+                except (discord.HTTPException, AttributeError):
+                    pass
 
         if logs := get_logs(self.bot):
             await logs.log_clear(interaction.guild, interaction.channel, interaction.user, len(deleted))
