@@ -54,7 +54,25 @@ class Leaderboard(discord.ui.LayoutView):
             data = await self.bot.db.get_leaderboard(self.guild.id, 1000)
             return [(row["user_id"], row["xp"], f"Niveau {row['level']}") for row in data]
         days = int(self.period) or None
-        return [(user, score, "") for user, score in self._scores(days)]
+        scores = self._scores(days)
+        if scores:
+            return [(user, score, "") for user, score in scores]
+
+        if self.kind == "messages":
+            data = await self.bot.db.get_leaderboard(self.guild.id, 1000)
+            return [
+                (row["user_id"], row["messages"], "")
+                for row in data
+                if row["messages"] > 0
+            ]
+        if self.kind == "activite":
+            data = await self.bot.db.get_leaderboard(self.guild.id, 1000)
+            return [
+                (row["user_id"], row["messages"], "")
+                for row in data
+                if row["messages"] > 0
+            ]
+        return []
 
     def _scores(self, days):
         if self.kind != "activite":
