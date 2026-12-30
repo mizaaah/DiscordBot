@@ -19,6 +19,13 @@ PERIODS = {
     "90": ("90 jours", 90),
     "0": ("Depuis le debut", 0),
 }
+PERIOD_CHOICES = {
+    "1": ("Dernieres 24 heures", "L'activité heure par heure", "⚡"),
+    "7": ("7 derniers jours", "Le résumé de la semaine", "📆"),
+    "30": ("30 derniers jours", "La tendance du mois", "🗓️"),
+    "90": ("90 derniers jours", "L'évolution sur 3 mois", "📈"),
+    "0": ("Depuis le début", "Tout l'historique enregistré", "🏆"),
+}
 
 
 def _font(size, bold=True):
@@ -188,16 +195,17 @@ class StatsView(discord.ui.View):
     def build(self):
         self.clear_items()
         select = discord.ui.Select(
-            placeholder="Choisir une periode",
+            placeholder="Choisir la période à afficher",
             row=0,
             options=[
                 discord.SelectOption(
                     label=label,
                     value=value,
-                    emoji="📅",
+                    description=description,
+                    emoji=emoji,
                     default=value == self.period,
                 )
-                for value, (label, _) in PERIODS.items()
+                for value, (label, description, emoji) in PERIOD_CHOICES.items()
             ],
         )
 
