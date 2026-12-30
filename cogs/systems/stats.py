@@ -151,6 +151,22 @@ def render_stats_card(guild, period_label, series, top_messages, top_voice, memb
     return buffer
 
 
+PAGES = (
+    ("general", "General", "📊"),
+    ("messages", "Messages", "💬"),
+    ("vocal", "Vocal", "🎙️"),
+    ("moi", "Mes stats", "👤"),
+)
+MEDALS = ["🥇", "🥈", "🥉"]
+
+
+def _value(kind, score):
+    if kind == "messages":
+        return f"{score:,} msg".replace(",", " ")
+    hours, minutes = divmod(score // 60, 60)
+    return f"{hours} h {minutes:02d}" if hours else f"{minutes} min"
+
+
 class StatsView(discord.ui.View):
     def __init__(self, cog, guild, author_id, period="30"):
         super().__init__(timeout=600)
@@ -158,6 +174,7 @@ class StatsView(discord.ui.View):
         self.guild = guild
         self.author_id = author_id
         self.period = period
+        self.page = "general"
 
     async def interaction_check(self, interaction):
         if interaction.user.id != self.author_id:
@@ -168,40 +185,165 @@ class StatsView(discord.ui.View):
             return False
         return True
 
-    async def render(self, interaction):
-        await interaction.response.defer()
-        image = await self.cog.build_stats_file(self.guild, self.period)
-        await interaction.followup.send(
-            file=discord.File(image, filename="stats.jpg"),
-            view=self,
-        )
-
-    async def select_period(self, interaction):
-        self.period = interaction.data["values"][0]
-        await interaction.response.defer()
-        image = await self.cog.build_stats_file(self.guild, self.period)
-        await interaction.edit_original_response(
-            attachments=[discord.File(image, filename="stats.jpg")],
-            view=self,
-        )
-
     def build(self):
         self.clear_items()
-        options = [
-            discord.SelectOption(
-                label=label,
-                value=value,
-                emoji="📅",
-                default=value == self.period,
-            )
-            for value, (label, _) in PERIODS.items()
-        ]
         select = discord.ui.Select(
             placeholder="Choisir une periode",
-            options=options,
+            row=0,
+            options=[
+                discord.SelectOption(
+                    label=label,
+                    value=value,
+                    emoji="📅",
+                    default=value == self.period,
+                )
+                for value, (label, _) in PERIODS.items()
+            ],
         )
-        select.callback = self.select_period
+
+        async def choose(interaction):
+            self.period = select.values[0]
+            await self.refresh(interaction)
+
+        select.callback = choose
         self.add_item(select)
+
+        for page, label, emoji in PAGES:
+            button = discord.ui.Button(
+                label=label,
+                emoji=emoji,
+                style=(
+                    discord.ButtonStyle.primary
+                    if page == self.page
+                    else discord.ButtonStyle.secondary
+                ),
+                row=1,
+            )
+
+            async def click(interaction, selected=page):
+                self.page = selected
+                await self.refresh(interaction)
+
+            button.callback = click
+            self.add_item(button)
+
+        refresh_button = discord.ui.Button(
+            emoji="🔄",
+            style=discord.ButtonStyle.success,
+            row=1,
+        )
+
+        async def refresh_click(interaction):
+            await self.refresh(interaction)
+
+        refresh_button.callback = refresh_click
+        self.add_item(refresh_button)
+
+    async def refresh(self, interaction):
+        await interaction.response.defer()
+        self.build()
+        if self.page == "general":
+            image = await self.cog.build_stats_file(
+                self.guild,
+                self.period,
+            )
+            await interaction.edit_original_response(
+                embed=None,
+                attachments=[
+                    discord.File(image, filename="stats.jpg")
+                ],
+                view=self,
+            )
+        else:
+            if self.page == "moi":
+                embed = self.mine()
+            else:
+                embed = self.ranking(self.page)
+            await interaction.edit_original_response(
+                embed=embed,
+                attachments=[],
+                view=self,
+            )
+
+    def _embed(self, title):
+        embed = discord.Embed(title=title, color=0x3A9BDC)
+        embed.set_footer(
+            text=(
+                f"{self.guild.name} • "
+                f"{PERIODS[self.period][0]}"
+            )
+        )
+        return embed
+
+    def _rows(self, kind):
+        return stats_db.top(
+            self.guild.id,
+            kind,
+            PERIODS[self.period][1] or None,
+        )
+
+    def ranking(self, kind):
+        rows = self._rows(kind)
+        total = sum(score for _, score in rows)
+        title = (
+            "Classement messages"
+            if kind == "messages"
+            else "Classement vocal"
+        )
+        embed = self._embed(title)
+        lines = []
+        for index, (user_id, score) in enumerate(rows[:10]):
+            medal = MEDALS[index] if index < 3 else f"`{index + 1:>2}`"
+            share = f"{score / total:.0%}" if total else "0%"
+            lines.append(
+                f"{medal} <@{user_id}> — "
+                f"**{_value(kind, score)}** ({share})"
+            )
+        embed.description = (
+            "\n".join(lines)
+            if lines
+            else "Aucune activité sur cette periode."
+        )
+        if rows:
+            embed.add_field(name="Total", value=_value(kind, total))
+            embed.add_field(name="Membres actifs", value=str(len(rows)))
+            embed.add_field(
+                name="Moyenne par actif",
+                value=_value(kind, total // len(rows)),
+            )
+        return embed
+
+    def mine(self):
+        embed = self._embed("Mes statistiques")
+        for kind, name in (
+            ("messages", "Messages"),
+            ("vocal", "Vocal"),
+        ):
+            rows = self._rows(kind)
+            total = sum(score for _, score in rows)
+            found = next(
+                (
+                    (rank, score)
+                    for rank, (user_id, score) in enumerate(rows, 1)
+                    if user_id == self.author_id
+                ),
+                None,
+            )
+            if found:
+                rank, score = found
+                share = f"{score / total:.0%}" if total else "0%"
+                value = (
+                    f"**{_value(kind, score)}**\n"
+                    f"Rang: #{rank} sur {len(rows)}\n"
+                    f"Part du serveur: {share}"
+                )
+                if rank > 1:
+                    gap = rows[rank - 2][1] - score
+                    value += f"\nEcart avec le rang precedent: {_value(kind, gap)}"
+            else:
+                value = "Aucune activité."
+            embed.add_field(name=name, value=value)
+        return embed
 
 
 class Stats(commands.Cog):
