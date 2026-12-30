@@ -9,6 +9,7 @@ from discord.ext import commands, tasks
 from PIL import Image, ImageDraw, ImageFont
 
 from utils import stats_db
+from utils import stats_card
 
 
 PERIODS = {
@@ -289,31 +290,10 @@ class Stats(commands.Cog):
                 logging.exception("Erreur mise a jour statistiques pour %s", guild.id)
 
     async def build_stats_file(self, guild, period):
-        days = PERIODS[period][1]
-        if days:
-            since = int(time.time() // 3600) - days * 24
-        else:
-            since = 0
-        series = [
-            row for row in stats_db.guild_series(guild.id, days)
-            if row[0] >= since
-        ]
-        top_messages = stats_db.top(guild.id, "messages", days or None)
-        top_voice = stats_db.top(guild.id, "vocal", days or None)
-        member_count = guild.member_count
-        period_label = PERIODS[period][0]
-
-        if not series:
-            series = [[int(time.time() // 3600), 0, 0, member_count, 0, 0]]
-
-        return await asyncio.to_thread(
-            render_stats_card,
+        return await stats_card.build(
+            self.bot,
             guild,
-            period_label,
-            series,
-            top_messages,
-            top_voice,
-            member_count,
+            PERIODS[period],
         )
 
     @app_commands.command(name="stats", description="Affiche les statistiques du serveur")
