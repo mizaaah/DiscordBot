@@ -69,30 +69,24 @@ class XP(commands.Cog):
         channel = channel or message.channel
         lang = await self.bot.db.get_guild_lang(message.guild.id)
 
-        embed = discord.Embed(
-            title=t(lang, "xp.levelup_title"),
-            description=t(lang, "xp.levelup_desc", member=message.author.mention, level=new_level),
-            color=Colors.GOLD.value,
-        )
-        extra = {}
+        view = LevelUpView(lang)
         try:
-            image = await level_up_card(
-                readable(message.author),
+            card = await level_up_card(
+                message.author.display_name,
                 new_level,
                 await avatar_bytes(message.author),
             )
-            extra["file"] = discord.File(image, filename="levelup.jpg")
-            embed.set_image(url="attachment://levelup.jpg")
+            await channel.send(
+                file=discord.File(card, filename="levelup.png"),
+                view=view,
+                delete_after=delete_after,
+            )
         except Exception:
             logging.exception("Carte de niveau impossible")
-            embed.set_thumbnail(url=message.author.display_avatar.url)
-
-        await channel.send(
-            embed=embed,
-            view=LevelUpView(lang),
-            delete_after=delete_after,
-            **extra,
-        )
+            await channel.send(
+                f"GG {message.author.mention}, niveau {new_level} !",
+                delete_after=delete_after,
+            )
         self.bot.dispatch("level_up", message.author, new_level)
 
     async def _send_rank(
