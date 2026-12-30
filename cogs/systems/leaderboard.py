@@ -7,13 +7,14 @@ from discord.ext import commands, tasks
 
 from utils import stats_db
 from utils.xp_cards import avatar_bytes, leaderboard_card, readable
+from utils.helpers import level_for_xp
 
 
 CATEGORIES = {
+    "xp": ("XP", "⭐"),
     "messages": ("Messages", "💬"),
     "vocal": ("Vocal", "🎙️"),
     "activite": ("Activité", "📈"),
-    "xp": ("XP", "⭐"),
 }
 PERIODS = {
     "1": "24 dernières heures",
@@ -70,7 +71,6 @@ class Leaderboard(discord.ui.LayoutView):
                 if (
                     not member.bot
                     and member.voice
-                    and not member.voice.self_deaf
                 )
             ]
             return active
@@ -290,11 +290,15 @@ class LeaderboardCog(commands.Cog):
                 if (
                     not member.bot
                     and member.voice
-                    and not member.voice.self_deaf
                 )
             ]
             if ids:
                 stats_db.add(guild.id, ids, voice=60)
+                for user_id in ids:
+                    data = await self.bot.db.add_xp(guild.id, user_id, 2)
+                    level = level_for_xp(data["xp"])
+                    if level != data["level"]:
+                        await self.bot.db.set_xp(guild.id, user_id, data["xp"], level)
 
     @voice_tick.before_loop
     async def before_voice_tick(self):
