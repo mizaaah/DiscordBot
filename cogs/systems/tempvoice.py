@@ -200,11 +200,17 @@ class TempVoiceControlView(discord.ui.LayoutView):
             placeholder="Paramètres du salon",
             custom_id="tv_action_select",
             options=[
+                discord.SelectOption(label="Verrouiller / Déverrouiller", value="lock"),
                 discord.SelectOption(label="Masquer / Afficher", value="hide"),
                 discord.SelectOption(label="Privé / Public", value="private"),
                 discord.SelectOption(label="Renommer", value="rename"),
                 discord.SelectOption(label="Modifier la limite", value="limit"),
                 discord.SelectOption(label="Autoriser", value="allow"),
+                discord.SelectOption(label="Créer une invitation", value="invite"),
+                discord.SelectOption(label="Changer de propriétaire", value="transfer"),
+                discord.SelectOption(label="Expulser un membre", value="kick"),
+                discord.SelectOption(label="Bannir un membre", value="ban"),
+                discord.SelectOption(label="Signaler un problème", value="report"),
                 discord.SelectOption(label="Supprimer", value="delete"),
             ]
         )
@@ -213,13 +219,6 @@ class TempVoiceControlView(discord.ui.LayoutView):
         if channel and row:
             self._build_layout(channel, owner, row, lang)
         else:
-            # During boot/setup, just register the components
-            self.add_item(self.btn_kick)
-            self.add_item(self.btn_ban)
-            self.add_item(self.btn_lock)
-            self.add_item(self.btn_invite)
-            self.add_item(self.btn_transfer)
-            self.add_item(self.btn_report)
             self.add_item(self.select_action)
 
     def _build_layout(self, channel: discord.VoiceChannel, owner: discord.Member | None, row: dict, lang: str):
@@ -236,31 +235,32 @@ class TempVoiceControlView(discord.ui.LayoutView):
         else:
             color = 0xD8DADD
 
-        owner_name = owner.display_name if owner else t(lang, "tv.unknown")
-        locked_txt = t(lang, "tv.locked") if locked else t(lang, "tv.unlocked")
-        hidden_txt = t(lang, "tv.hidden") if hidden else t(lang, "tv.visible")
+        owner_name = owner.display_name if owner else "Propriétaire inconnu"
+        locked_txt = "Verrouillé" if locked else "Ouvert"
+        hidden_txt = "Masqué" if hidden else "Visible"
         
         members = channel.members if channel else []
         limit   = channel.user_limit if channel else 0
         limit_str = f"{len(members)}/{limit}" if limit else f"{len(members)}/∞"
 
-        header = f"# 🎙️ Salon de {owner_name}\n"
-        header += f"**{locked_txt}** · **{hidden_txt}** · **{limit_str} membres**\n"
+        header = f"# Salon de {owner_name}\n"
+        header += f"{locked_txt} · {hidden_txt} · {limit_str} membres\n"
 
         if members:
-            header += f"\n{' '.join(m.mention for m in members[:12])}\n"
-            
-        if allowed:
-            header += f"\n**Autorisés:** {' '.join(f'<@{uid}>' for uid in allowed[:8])}\n"
+            header += "\nMembres présents\n"
+            header += " · ".join(m.display_name for m in members[:12])
 
         cont = discord.ui.Container(accent_color=color)
-        cont.add_item(discord.ui.TextDisplay(header))
-
-        self.btn_kick.label = "Expulser"
-        self.btn_ban.label = "Bannir"
-        self.btn_lock.label = "Verrouiller" if not locked else "Déverrouiller"
-        cont.add_item(discord.ui.ActionRow(self.btn_lock, self.btn_invite, self.btn_transfer))
-        cont.add_item(discord.ui.ActionRow(self.btn_kick, self.btn_ban))
+        avatar_url = owner.display_avatar.url if owner else channel.guild.icon.url if channel.guild.icon else None
+        if avatar_url:
+            cont.add_item(
+                discord.ui.Section(
+                    discord.ui.TextDisplay(header),
+                    accessory=discord.ui.Thumbnail(media=avatar_url),
+                )
+            )
+        else:
+            cont.add_item(discord.ui.TextDisplay(header))
         cont.add_item(discord.ui.ActionRow(self.select_action))
         
         self.add_item(cont)
@@ -332,15 +332,36 @@ class TempVoiceControlView(discord.ui.LayoutView):
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
         row, channel = await _get_row_and_channel(interaction, lang)
         if not row: return
+        action = self.select_action.values[0]
+
+        if action == "report":
+            await self._cb_report(interaction)
+            return
         
         if not await _owner_only(interaction, row, lang):
             try: await interaction.response.edit_message(view=TempVoiceControlView(self.bot, channel, interaction.guild.get_member(row["owner_id"]), row, lang), embed=None)
             except: pass
             return
 
-        action = self.select_action.values[0]
-        
-        if action == "hide":
+        if action == "lock":
+            await self._cb_lock(interaction)
+
+        elif action == "invite":
+            await self._cb_invite(interaction)
+
+        elif action == "transfer":
+            await self._cb_transfer(interaction)
+
+        elif action == "kick":
+            await self._cb_kick(interaction)
+
+        elif action == "ban":
+            await interaction.response.send_message(
+                "La fonction Bannir n'est pas encore disponible.",
+                ephemeral=True,
+            )
+
+        elif action == "hide":
             new_val = not bool(row["hidden"])
             ow = channel.overwrites_for(interaction.guild.default_role)
             ow.view_channel = False if new_val else None
