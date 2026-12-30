@@ -57,20 +57,19 @@ def _line_chart(draw, box, values, color):
 
 
 def render_stats_card(guild, period_label, series, top_messages, top_voice, member_count):
-    image = Image.new("RGB", (1400, 900), (235, 238, 242))
+    try:
+        image = Image.open("assets/cards/stats_template.png").convert("RGB")
+    except OSError:
+        image = Image.new("RGB", (1199, 768), (235, 238, 242))
     draw = ImageDraw.Draw(image)
 
-    white = (252, 253, 255)
     navy = (35, 42, 54)
-    grey = (118, 126, 138)
-    blue = (88, 101, 242)
-    cyan = (70, 180, 220)
-    green = (92, 184, 126)
-
-    draw.rounded_rectangle((40, 38, 1360, 862), radius=28, fill=white)
-    draw.text((90, 74), "STATISTIQUES DU SERVEUR", font=_font(42, True), fill=navy)
-    draw.text((90, 126), guild.name[:60], font=_font(28, False), fill=grey)
-    draw.text((1310, 100), period_label, font=_font(24, True), fill=blue, anchor="ra")
+    white = (245, 248, 252)
+    grey = (205, 218, 232)
+    blue = (83, 174, 236)
+    cyan = (102, 210, 238)
+    green = (117, 211, 160)
+    red = (236, 130, 130)
 
     online = sum(
         member.status != discord.Status.offline
@@ -78,8 +77,7 @@ def render_stats_card(guild, period_label, series, top_messages, top_voice, memb
         if not member.bot
     )
     bots = sum(member.bot for member in guild.members)
-    human_count = member_count if member_count is not None else member_count
-    human_count = max(0, human_count - bots)
+    human_count = max(0, member_count - bots)
 
     message_total = sum(row[1] for row in series)
     voice_total = sum(row[2] for row in series)
@@ -92,53 +90,59 @@ def render_stats_card(guild, period_label, series, top_messages, top_voice, memb
         ("MESSAGES", f"{message_total:,}".replace(",", " "), cyan),
         ("VOCAL", f"{int(voice_total // 3600)} h", blue),
         ("ARRIVEES", str(joins), green),
-        ("DEPARTS", str(leaves), (206, 105, 105)),
+        ("DEPARTS", str(leaves), red),
     ]
-    card_width = 190
-    for index, (label, value, accent) in enumerate(cards):
-        x = 90 + index * 205
-        _rounded(draw, (x, 170, x + card_width, 290), 18, (245, 247, 250))
-        draw.text((x + 18, 190), label, font=_font(18, True), fill=grey)
-        draw.text((x + 18, 225), value, font=_font(34, True), fill=accent)
 
-    draw.text((90, 330), "ACTIVITE", font=_font(26, True), fill=navy)
-    _rounded(draw, (90, 370, 860, 610), 18, (245, 247, 250))
+    draw.text((78, 69), "STATISTIQUES DU SERVEUR", font=_font(27, True), fill=white)
+    draw.text((78, 99), guild.name[:50], font=_font(17, False), fill=grey)
+    draw.text((1118, 86), period_label, font=_font(17, True), fill=white, anchor="ra")
+
+    card_boxes = [
+        (64, 132, 230, 241),
+        (248, 132, 400, 241),
+        (420, 132, 570, 241),
+        (586, 132, 755, 241),
+        (770, 132, 923, 241),
+        (941, 132, 1134, 241),
+    ]
+    for index, (label, value, accent) in enumerate(cards):
+        x0, y0, x1, y1 = card_boxes[index]
+        draw.text((x0 + 17, y0 + 24), label, font=_font(16, True), fill=grey)
+        draw.text((x0 + 17, y0 + 67), value, font=_font(30, True), fill=accent)
+
+    draw.text((82, 280), "ACTIVITE", font=_font(21, True), fill=white)
     message_values = [row[1] for row in series]
     voice_values = [row[2] // 60 for row in series]
-    _line_chart(draw, (130, 410, 820, 560), message_values, blue)
+    _line_chart(draw, (82, 315, 726, 455), message_values, blue)
     if voice_values:
-        scaled_voice = [value * (max(message_values) if max(message_values) else 1) / (max(voice_values) if max(voice_values) else 1) for value in voice_values]
-        _line_chart(draw, (130, 410, 820, 560), scaled_voice, cyan)
+        scale = (max(message_values) if max(message_values) else 1) / (max(voice_values) if max(voice_values) else 1)
+        _line_chart(draw, (82, 315, 726, 455), [value * scale for value in voice_values], cyan)
 
-    draw.text((900, 330), "TOP MEMBRES", font=_font(26, True), fill=navy)
-    _rounded(draw, (900, 370, 1310, 610), 18, (245, 247, 250))
-    y = 405
+    draw.text((826, 280), "TOP MEMBRES", font=_font(21, True), fill=white)
+    y = 318
     for index, (user_id, score) in enumerate(top_messages[:5], 1):
         member = guild.get_member(user_id)
         name = member.display_name if member else f"Membre {user_id}"
-        draw.text((925, y), f"{index}.", font=_font(20, True), fill=grey)
-        draw.text((970, y), name[:20], font=_font(20, True), fill=navy)
-        draw.text((1285, y), f"{score}", font=_font(18, True), fill=blue, anchor="ra")
-        y += 39
+        draw.text((826, y), f"{index}.", font=_font(18, True), fill=grey)
+        draw.text((862, y), name[:21], font=_font(18, True), fill=white)
+        draw.text((1120, y), str(score), font=_font(17, True), fill=blue, anchor="ra")
+        y += 31
 
-    draw.text((90, 650), "VOCAL", font=_font(26, True), fill=navy)
-    _rounded(draw, (90, 690, 860, 820), 18, (245, 247, 250))
-    y = 712
+    draw.text((78, 520), "VOCAL", font=_font(21, True), fill=white)
+    y = 556
     for index, (user_id, seconds) in enumerate(top_voice[:5], 1):
         member = guild.get_member(user_id)
         name = member.display_name if member else f"Membre {user_id}"
         hours, remainder = divmod(seconds // 60, 60)
         duration = f"{hours} h {remainder:02d} min" if hours else f"{remainder} min"
-        draw.text((115, y), f"{index}. {name[:24]}", font=_font(20, True), fill=navy)
-        draw.text((835, y), duration, font=_font(19, True), fill=cyan, anchor="ra")
-        y += 27
+        draw.text((78, y), f"{index}. {name[:28]}", font=_font(18, True), fill=white)
+        draw.text((566, y), duration, font=_font(17, True), fill=cyan, anchor="ra")
+        y += 30
 
-    draw.text((900, 650), "CROISSANCE", font=_font(26, True), fill=navy)
-    _rounded(draw, (900, 690, 1310, 820), 18, (245, 247, 250))
-    members_now = member_count
+    draw.text((626, 520), "CROISSANCE", font=_font(21, True), fill=white)
     growth = (joins - leaves)
-    draw.text((925, 718), f"{members_now} membres", font=_font(24, True), fill=navy)
-    draw.text((925, 758), f"{growth:+d} sur la periode".replace("+", "+"), font=_font(20, True), fill=green if growth >= 0 else (206, 105, 105))
+    draw.text((626, 558), f"{member_count} membres", font=_font(28, True), fill=white)
+    draw.text((626, 606), f"{growth:+d} sur la periode", font=_font(19, True), fill=green if growth >= 0 else red)
 
     buffer = io.BytesIO()
     image.save(buffer, "JPEG", quality=92, subsampling=0)
