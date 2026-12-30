@@ -245,6 +245,8 @@ def register_slash_prefixes(bot: commands.Bot):
 
     count = 0
     for root in bot.tree.get_commands(type=discord.AppCommandType.chat_input):
+        if root.name == "stats":
+            continue
         if bot.get_command(root.name):
             logging.warning("+%s existe déjà, alias ignoré", root.name)
             continue

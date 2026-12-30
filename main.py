@@ -90,7 +90,7 @@ class Bot(commands.Bot):
             for guild in self.guilds:
                 await self.db.clear_cmd_permissions(guild.id, "snipe")
                 try:
-                    commands = await guild.fetch_commands()
+                    commands = await self.tree.fetch_commands(guild=guild)
                     snipe_command = next((cmd for cmd in commands if cmd.name == "snipe"), None)
                     if snipe_command:
                         await self.http.edit_application_command_permissions(

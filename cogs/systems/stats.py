@@ -169,14 +169,20 @@ class StatsView(discord.ui.View):
 
     async def render(self, interaction):
         await interaction.response.defer()
-        file = await self.cog.build_stats_file(self.guild, self.period)
-        await interaction.followup.send(file=file, view=self)
+        image = await self.cog.build_stats_file(self.guild, self.period)
+        await interaction.followup.send(
+            file=discord.File(image, filename="stats.jpg"),
+            view=self,
+        )
 
     async def select_period(self, interaction):
         self.period = interaction.data["values"][0]
         await interaction.response.defer()
-        file = await self.cog.build_stats_file(self.guild, self.period)
-        await interaction.edit_original_response(attachments=[file], view=self)
+        image = await self.cog.build_stats_file(self.guild, self.period)
+        await interaction.edit_original_response(
+            attachments=[discord.File(image, filename="stats.jpg")],
+            view=self,
+        )
 
     def build(self):
         self.clear_items()
@@ -316,8 +322,11 @@ class Stats(commands.Cog):
         await interaction.response.defer()
         view = StatsView(self, interaction.guild, interaction.user.id, "30")
         view.build()
-        file = await self.build_stats_file(interaction.guild, "30")
-        await interaction.followup.send(file=file, view=view)
+        image = await self.build_stats_file(interaction.guild, "30")
+        await interaction.followup.send(
+            file=discord.File(image, filename="stats.jpg"),
+            view=view,
+        )
 
     async def create_stats_channels(self, guild):
         overwrites = {
