@@ -216,62 +216,20 @@ class StatsView(discord.ui.View):
         select.callback = choose
         self.add_item(select)
 
-        for page, label, emoji in PAGES:
-            button = discord.ui.Button(
-                label=label,
-                emoji=emoji,
-                style=(
-                    discord.ButtonStyle.primary
-                    if page == self.page
-                    else discord.ButtonStyle.secondary
-                ),
-                row=1,
-            )
-
-            async def click(interaction, selected=page):
-                self.page = selected
-                await self.refresh(interaction)
-
-            button.callback = click
-            self.add_item(button)
-
-        refresh_button = discord.ui.Button(
-            emoji="🔄",
-            style=discord.ButtonStyle.success,
-            row=1,
-        )
-
-        async def refresh_click(interaction):
-            await self.refresh(interaction)
-
-        refresh_button.callback = refresh_click
-        self.add_item(refresh_button)
-
     async def refresh(self, interaction):
         await interaction.response.defer()
         self.build()
-        if self.page == "general":
-            image = await self.cog.build_stats_file(
-                self.guild,
-                self.period,
-            )
-            await interaction.edit_original_response(
-                embed=None,
-                attachments=[
-                    discord.File(image, filename="stats.jpg")
-                ],
-                view=self,
-            )
-        else:
-            if self.page == "moi":
-                embed = self.mine()
-            else:
-                embed = self.ranking(self.page)
-            await interaction.edit_original_response(
-                embed=embed,
-                attachments=[],
-                view=self,
-            )
+        image = await self.cog.build_stats_file(
+            self.guild,
+            self.period,
+        )
+        await interaction.edit_original_response(
+            embed=None,
+            attachments=[
+                discord.File(image, filename="stats.jpg")
+            ],
+            view=self,
+        )
 
     def _embed(self, title):
         embed = discord.Embed(title=title, color=0x3A9BDC)
