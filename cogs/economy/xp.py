@@ -194,7 +194,6 @@ class XP(commands.Cog):
 
 
 async def setup(bot: commands.Bot):
-    bot.add_view(LevelUpView())
     cog = XP(bot)
     await bot.add_cog(cog)
 
