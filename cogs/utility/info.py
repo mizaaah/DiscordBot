@@ -170,7 +170,11 @@ class HelpCategorySelect(discord.ui.Select):
                 default=(key == current_page)
             ) for key, data in HELP_PAGES.items()
         ]
-        super().__init__(placeholder="📖 Choisir une catégorie...", options=options, row=0)
+        super().__init__(
+            placeholder="Choisir une categorie",
+            options=options,
+            row=0,
+        )
 
     async def callback(self, interaction: discord.Interaction):
         await self.view.show_page(interaction, self.values[0])
@@ -202,8 +206,9 @@ class HelpViewV2(discord.ui.LayoutView):
         bot_user = self.bot.user
         avatar_url = bot_user.display_avatar.url if bot_user else None
         header_text = (
-            f"# 📚 Centre d'Aide ✦ {bot_user.name if bot_user else 'Yzaa'}\n"
-            f"> Documentation interactive de l'ensemble des commandes.\n"
+            f"## {bot_user.name if bot_user else 'Yzaa'} · Centre d'aide\n"
+            f"-# Guide complet et interactif des fonctionnalités du serveur\n"
+            f"Choisissez une catégorie ci-dessous pour consulter les commandes disponibles."
         )
         if avatar_url:
             cont.add_item(discord.ui.Section(discord.ui.TextDisplay(header_text), accessory=discord.ui.Thumbnail(avatar_url)))
@@ -213,7 +218,12 @@ class HelpViewV2(discord.ui.LayoutView):
         cont.add_item(discord.ui.Separator())
 
         if page_key != "home":
-            cont.add_item(discord.ui.TextDisplay(f"## {data['emoji']} Section : {data['title']}\n> {data['desc']}"))
+            cont.add_item(
+                discord.ui.TextDisplay(
+                    f"## {data['emoji']} {data['title']}\n"
+                    f"-# {data['desc']}"
+                )
+            )
             cont.add_item(discord.ui.Separator())
 
         cont.add_item(discord.ui.TextDisplay(data["content"]))
