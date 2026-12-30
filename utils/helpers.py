@@ -34,3 +34,11 @@ def xp_for_level(level: int) -> int:
 def total_xp_for_level(level: int) -> int:
     """Total XP accumulated to reach a given level."""
     return sum(xp_for_level(i) for i in range(level))
+
+
+def level_for_xp(total_xp: int) -> int:
+    """Calcule le niveau correspondant à une quantité totale d'XP."""
+    level = 0
+    while total_xp_for_level(level + 1) <= max(0, total_xp):
+        level += 1
+    return level

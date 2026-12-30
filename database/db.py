@@ -672,6 +672,9 @@ class Database:
             "SELECT * FROM xp WHERE guild_id = ? ORDER BY xp DESC LIMIT ?", guild_id, limit
         )
 
+    async def get_all_xp(self) -> list:
+        return await self._rows("SELECT * FROM xp")
+
     async def get_rank(self, guild_id: int, user_id: int) -> int:
         user_xp = await self._val("SELECT xp FROM xp WHERE guild_id = ? AND user_id = ?", guild_id, user_id) or 0
         rank    = await self._val("SELECT COUNT(*) FROM xp WHERE guild_id = ? AND xp > ?", guild_id, user_xp) or 0

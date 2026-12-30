@@ -3,21 +3,18 @@ import random
 import time
 from discord import app_commands
 from discord.ext import commands
-from utils.helpers import xp_for_level, total_xp_for_level
+from utils.helpers import total_xp_for_level, level_for_xp
 from utils.i18n import t
 from utils.colors import Colors
 from utils.embeds import error_embed, success_embed
-try:
-    from easy_pil import Editor, Canvas, Font, load_image_async
-except ImportError:
-    pass
+from utils.xp_cards import avatar_bytes, leaderboard_card, level_up_card, rank_card
 
 
 XP_COOLDOWNS: dict[tuple[int, int], float] = {}
-XP_COOLDOWN_SECONDS = 60
+XP_COOLDOWN_SECONDS = 45
 XP_MIN = 15
 XP_MAX = 25
-XP_MIN_LENGTH = 5
+XP_MIN_LENGTH = 8
 LB_PAGE_SIZE = 10
 
 
@@ -56,51 +53,112 @@ class LevelUpView(discord.ui.View):
 
 
 class LeaderboardView(discord.ui.View):
-    def __init__(self, rows: list, guild: discord.Guild, lang: str, page: int = 0):
+    def __init__(self, rows: list, guild: discord.Guild, lang: str, own_rank: int = None, page: int = 0):
         super().__init__(timeout=120)
         self.all_rows = rows
         self.guild    = guild
         self.lang     = lang
+        self.own_rank = own_rank
         self.page     = page
-        self.total    = max(1, (len(rows) + LB_PAGE_SIZE - 1) // LB_PAGE_SIZE)
+        remaining = max(0, len(rows) - 9)
+        self.total = 1 + (remaining + 9) // 10
         self._update_buttons()
 
     def _update_buttons(self):
         self.children[0].disabled = self.page == 0
         self.children[1].disabled = self.page >= self.total - 1
+        self.children[2].label = f"{self.page + 1}/{self.total}"
 
     def _build_embed(self) -> discord.Embed:
         lang  = self.lang
         start = self.page * LB_PAGE_SIZE
         slice_ = self.all_rows[start:start + LB_PAGE_SIZE]
         medals = ["🥇", "🥈", "🥉"]
-        lines  = []
+        embed = discord.Embed(
+            title=f"🏆 {t(lang, 'xp.lb_title', server=self.guild.name)}",
+            color=Colors.GOLD.value
+        )
+        if self.guild.icon:
+            embed.set_thumbnail(url=self.guild.icon.url)
+
+        if self.page == 0:
+            for i, row in enumerate(self.all_rows[:3]):
+                member = self.guild.get_member(row["user_id"])
+                name = member.display_name if member else f"Membre #{row['user_id']}"
+                embed.add_field(
+                    name=f"{medals[i]}  {'Top 1' if i == 0 else 'Top 2' if i == 1 else 'Top 3'}",
+                    value=f"**{name}**\nNiv. {row['level']} • {row['xp']:,.0f} XP".replace(",", " "),
+                    inline=True
+                )
+            if len(self.all_rows) > 3:
+                embed.add_field(name="\u200b", value="\u200b", inline=False)
+
+        lines = []
         for i, row in enumerate(slice_):
             pos    = start + i + 1
             member = self.guild.get_member(row["user_id"])
             name   = member.display_name if member else f"#{row['user_id']}"
             medal  = medals[pos - 1] if pos <= 3 else f"`#{pos}`"
-            lines.append(t(lang, "xp.lb_entry", pos=pos, name=name, level=row["level"], xp=row["xp"]).replace(f"#{pos}", medal, 1))
+            progress = discord.utils.escape_markdown(name[:24])
+            lines.append(f"{medal}  **{progress}** — Niveau {row['level']}  •  `{row['xp']:,.0f} XP`".replace(",", " "))
 
-        embed = discord.Embed(
-            title=t(lang, "xp.lb_title", server=self.guild.name),
-            description="\n".join(lines) if lines else t(lang, "xp.lb_empty"),
-            color=Colors.GOLD
-        )
+        embed.description = "\n".join(lines) if lines else t(lang, "xp.lb_empty")
+        if self.own_rank:
+            embed.add_field(name="📍 Ta position", value=f"**#{self.own_rank}**", inline=True)
         embed.set_footer(text=t(lang, "xp.lb_page", page=self.page + 1, total=self.total))
         return embed
+
+    async def _build_card(self):
+        if self.page == 0:
+            slice_rows = self.all_rows[:9]
+        else:
+            start = 9 + (self.page - 1) * 10
+            slice_rows = self.all_rows[start:start + 10]
+
+        entries = []
+        for index, row in enumerate(slice_rows):
+            rank = index + 1 if self.page == 0 else 9 + (self.page - 1) * 10 + index + 1
+            member = self.guild.get_member(row["user_id"])
+            entries.append({
+                "rank": rank,
+                "name": member.display_name if member else f"Membre #{row['user_id']}",
+                "level": row["level"],
+                "xp": row["xp"],
+                "avatar": await avatar_bytes(member),
+            })
+        footer = f"Ta place #{self.own_rank}" if self.own_rank else "Classement XP"
+        card = await leaderboard_card(
+            self.guild.name,
+            entries,
+            self.page,
+            self.total,
+            footer,
+        )
+        return discord.File(card, filename="leaderboard.png")
 
     @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
     async def prev(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.page -= 1
         self._update_buttons()
-        await interaction.response.edit_message(embed=self._build_embed(), view=self)
+        try:
+            file = await self._build_card()
+            await interaction.response.edit_message(attachments=[file], embed=None, view=self)
+        except Exception:
+            await interaction.response.edit_message(embed=self._build_embed(), view=self)
 
     @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
     async def next(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.page += 1
         self._update_buttons()
-        await interaction.response.edit_message(embed=self._build_embed(), view=self)
+        try:
+            file = await self._build_card()
+            await interaction.response.edit_message(attachments=[file], embed=None, view=self)
+        except Exception:
+            await interaction.response.edit_message(embed=self._build_embed(), view=self)
+
+    @discord.ui.button(label="1/1", style=discord.ButtonStyle.primary, disabled=True)
+    async def page_label(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pass
 
     async def on_timeout(self):
         for item in self.children:
@@ -115,7 +173,10 @@ class XP(commands.Cog):
     async def on_message(self, message: discord.Message):
         if not message.guild or message.author.bot:
             return
-        if len(message.content.strip()) < XP_MIN_LENGTH and not message.attachments:
+        content = message.content.strip()
+        if len(content) < XP_MIN_LENGTH and not message.attachments:
+            return
+        if content.startswith("+"):
             return
 
         key = (message.guild.id, message.author.id)
@@ -124,11 +185,12 @@ class XP(commands.Cog):
             return
         XP_COOLDOWNS[key] = now
 
-        xp_gain = random.randint(XP_MIN, XP_MAX)
+        length_bonus = min(10, max(0, len(content) // 50))
+        xp_gain = random.randint(XP_MIN, XP_MAX) + length_bonus
         data    = await self.bot.db.add_xp(message.guild.id, message.author.id, xp_gain)
+        new_level = level_for_xp(data["xp"])
 
-        if data["xp"] >= total_xp_for_level(data["level"] + 1):
-            new_level = data["level"] + 1
+        if new_level != data["level"]:
             await self.bot.db.set_xp(message.guild.id, message.author.id, data["xp"], new_level)
             guild_settings = await self.bot.db.get_guild_settings(message.guild.id)
             levelup_channel_id = guild_settings.get("levelup_channel_id")
@@ -150,24 +212,13 @@ class XP(commands.Cog):
             
             file = None
             try:
-                import os
-                bg_path = "assets/rank_bg.png"
-                if os.path.exists(bg_path):
-                    background = Editor(bg_path).resize((800, 250))
-                else:
-                    background = Editor(Canvas((800, 250), color="#23272A"))
-                    
-                profile_image = await load_image_async(str(message.author.display_avatar.url))
-                profile = Editor(profile_image).resize((150, 150)).circle_image()
-                background.paste(profile, (50, 50))
-                
-                font_large = Font.poppins(size=50, variant="bold")
-                font_small = Font.poppins(size=30, variant="regular")
-                
-                background.text((230, 80), "LEVEL UP!", font=font_large, color="#FFD700")
-                background.text((230, 140), f"{message.author.display_name} -> Niveau {new_level}", font=font_small, color="white")
-                
-                file = discord.File(fp=background.image_bytes, filename="levelup.png")
+                avatar_data = await avatar_bytes(message.author)
+                card = await level_up_card(
+                    message.author.display_name,
+                    new_level,
+                    avatar_data,
+                )
+                file = discord.File(card, filename="levelup.png")
                 embed.set_image(url="attachment://levelup.png")
             except Exception as e:
                 pass
@@ -195,44 +246,18 @@ class XP(commands.Cog):
         needed   = xp_end - xp_start
         
         try:
-            import os
-            bg_path = "assets/rank_bg.png"
-            if os.path.exists(bg_path):
-                background = Editor(bg_path).resize((900, 250))
-            else:
-                background = Editor(Canvas((900, 250), color="#1e1e24"))
-
-            overlay = Editor(Canvas((900, 250), color=(0, 0, 0, 100)))
-            background.paste(overlay, (0, 0))
-
-            profile_image = await load_image_async(str(member.display_avatar.url))
-            profile = Editor(profile_image).resize((160, 160)).circle_image()
-            background.ellipse((40, 45), width=170, height=170, outline="#5865F2", stroke_width=5)
-            background.paste(profile, (45, 50))
-            
-            font_name = Font.poppins(size=40, variant="bold")
-            font_level = Font.poppins(size=50, variant="bold")
-            font_rank = Font.poppins(size=35, variant="bold")
-            font_small = Font.poppins(size=25, variant="regular")
-            
-            background.text((240, 60), member.display_name, font=font_name, color="white")
-            
-            background.text((850, 60), f"#{rank_pos}", font=font_rank, color="white", align="right")
-            background.text((790, 65), "RANG ", font=font_small, color="#b3b3b3", align="right")
-
-            background.text((680, 60), f"{level}", font=font_level, color="#5865F2", align="right")
-            background.text((630, 65), "NIVEAU ", font=font_small, color="#5865F2", align="right")
-
-            background.text((850, 140), f"{progress} / {needed} XP", font=font_small, color="#b3b3b3", align="right")
-
-            percentage = (progress / needed) * 100 if needed > 0 else 0
-            
-            background.bar((240, 175), max_width=610, height=35, percentage=100, color="#2b2b36", radius=17)
-            background.bar((240, 175), max_width=610, height=35, percentage=max(2, percentage), color="#5865F2", radius=17)
-            
-            file = discord.File(fp=background.image_bytes, filename="rankcard.png")
+            avatar_data = await avatar_bytes(member)
+            card = await rank_card(
+                member.display_name,
+                rank_pos,
+                level,
+                progress,
+                needed,
+                avatar_data,
+            )
+            file = discord.File(card, filename="rankcard.png")
             await interaction.followup.send(file=file)
-        except Exception as e:
+        except Exception:
             # Fallback to text embed
             filled   = int(20 * progress / needed) if needed > 0 else 0
             bar      = "█" * filled + "░" * (20 - filled)
@@ -260,9 +285,16 @@ class XP(commands.Cog):
         if not rows:
             return await interaction.response.send_message(embed=error_embed(t(lang, "xp.lb_empty")), ephemeral=True)
 
-        view  = LeaderboardView(rows, interaction.guild, lang)
-        embed = view._build_embed()
-        await interaction.response.send_message(embed=embed, view=view)
+        own_rank = await self.bot.db.get_rank(interaction.guild.id, interaction.user.id)
+        if not any(row["user_id"] == interaction.user.id for row in rows):
+            own_rank = None
+        view  = LeaderboardView(rows, interaction.guild, lang, own_rank=own_rank)
+        try:
+            file = await view._build_card()
+            await interaction.response.send_message(file=file, view=view)
+        except Exception:
+            embed = view._build_embed()
+            await interaction.response.send_message(embed=embed, view=view)
 
     # ── Admin XP commands ─────────────────────────────────────────────────────
 
@@ -271,9 +303,7 @@ class XP(commands.Cog):
     @app_commands.default_permissions(manage_guild=True)
     async def setxp(self, interaction: discord.Interaction, membre: discord.Member, montant: app_commands.Range[int, 0]):
         lang  = await self.bot.db.get_guild_lang(interaction.guild_id)
-        level = 0
-        while total_xp_for_level(level + 1) <= montant:
-            level += 1
+        level = level_for_xp(montant)
         await self.bot.db.set_xp(interaction.guild.id, membre.id, montant, level)
         await interaction.response.send_message(embed=success_embed(t(lang, "xp.set_success", member=membre.mention, xp=montant, level=level)))
 
@@ -283,10 +313,8 @@ class XP(commands.Cog):
     async def addxp(self, interaction: discord.Interaction, membre: discord.Member, montant: app_commands.Range[int, 1]):
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
         data = await self.bot.db.add_xp(interaction.guild.id, membre.id, montant)
-        level = data["level"]
-        if data["xp"] >= total_xp_for_level(level + 1):
-            level += 1
-            await self.bot.db.set_xp(interaction.guild.id, membre.id, data["xp"], level)
+        level = level_for_xp(data["xp"])
+        await self.bot.db.set_xp(interaction.guild.id, membre.id, data["xp"], level)
         await interaction.response.send_message(
             embed=success_embed(t(lang, "xp.set_success", member=membre.mention, xp=data["xp"], level=level))
         )
@@ -304,6 +332,11 @@ async def setup(bot: commands.Bot):
     bot.add_view(LevelUpView())
     cog = XP(bot)
     await bot.add_cog(cog)
+
+    for row in await bot.db.get_all_xp():
+        correct_level = level_for_xp(row["xp"])
+        if row["level"] != correct_level:
+            await bot.db.set_xp(row["guild_id"], row["user_id"], row["xp"], correct_level)
 
     @app_commands.context_menu(name="📊 Voir le profil (XP)")
     async def view_xp_profile_context(interaction: discord.Interaction, member: discord.Member):
