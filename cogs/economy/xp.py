@@ -7,7 +7,7 @@ from utils.helpers import total_xp_for_level, level_for_xp
 from utils.i18n import t
 from utils.colors import Colors
 from utils.embeds import error_embed, success_embed
-from utils.xp_cards import avatar_bytes, leaderboard_card, level_up_card, rank_card
+from utils.xp_cards import avatar_bytes, leaderboard_card, level_up_card, rank_card, readable
 
 
 XP_COOLDOWNS: dict[tuple[int, int], float] = {}
@@ -121,7 +121,7 @@ class LeaderboardView(discord.ui.View):
             member = self.guild.get_member(row["user_id"])
             entries.append({
                 "rank": rank,
-                "name": member.display_name if member else f"Membre #{row['user_id']}",
+                "name": readable(member) if member else f"Membre #{row['user_id']}",
                 "level": row["level"],
                 "xp": row["xp"],
                 "avatar": await avatar_bytes(member),
@@ -132,9 +132,10 @@ class LeaderboardView(discord.ui.View):
             entries,
             self.page,
             self.total,
+            self.own_rank or 0,
             footer,
         )
-        return discord.File(card, filename="leaderboard.png")
+        return discord.File(card, filename="leaderboard.jpg")
 
     @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
     async def prev(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -216,12 +217,12 @@ class XP(commands.Cog):
             try:
                 avatar_data = await avatar_bytes(message.author)
                 card = await level_up_card(
-                    message.author.display_name,
+                    readable(message.author),
                     new_level,
                     avatar_data,
                 )
-                file = discord.File(card, filename="levelup.png")
-                embed.set_image(url="attachment://levelup.png")
+                file = discord.File(card, filename="levelup.jpg")
+                embed.set_image(url="attachment://levelup.jpg")
             except Exception as e:
                 pass
 
@@ -250,14 +251,14 @@ class XP(commands.Cog):
         try:
             avatar_data = await avatar_bytes(member)
             card = await rank_card(
-                member.display_name,
+                readable(member),
                 rank_pos,
                 level,
                 progress,
                 needed,
                 avatar_data,
             )
-            file = discord.File(card, filename="rankcard.png")
+            file = discord.File(card, filename="rankcard.jpg")
             await interaction.followup.send(file=file)
         except Exception:
             # Fallback to text embed
