@@ -200,18 +200,21 @@ class TempVoiceControlView(discord.ui.LayoutView):
             placeholder="Paramètres du salon",
             custom_id="tv_action_select",
             options=[
-                discord.SelectOption(label="Verrouiller / Déverrouiller", value="lock"),
-                discord.SelectOption(label="Masquer / Afficher", value="hide"),
-                discord.SelectOption(label="Privé / Public", value="private"),
-                discord.SelectOption(label="Renommer", value="rename"),
-                discord.SelectOption(label="Modifier la limite", value="limit"),
-                discord.SelectOption(label="Autoriser", value="allow"),
-                discord.SelectOption(label="Créer une invitation", value="invite"),
-                discord.SelectOption(label="Changer de propriétaire", value="transfer"),
-                discord.SelectOption(label="Expulser un membre", value="kick"),
-                discord.SelectOption(label="Bannir un membre", value="ban"),
-                discord.SelectOption(label="Signaler un problème", value="report"),
-                discord.SelectOption(label="Supprimer", value="delete"),
+                discord.SelectOption(label="Verrouiller", emoji="🔒", value="lock"),
+                discord.SelectOption(label="Déverrouiller", emoji="🔓", value="unlock"),
+                discord.SelectOption(label="Masquer", emoji="👁️", value="hide"),
+                discord.SelectOption(label="Afficher", emoji="👀", value="show"),
+                discord.SelectOption(label="Rendre privé", emoji="🔐", value="private"),
+                discord.SelectOption(label="Rendre public", emoji="🌐", value="public"),
+                discord.SelectOption(label="Renommer", emoji="✏️", value="rename"),
+                discord.SelectOption(label="Modifier la limite", emoji="👥", value="limit"),
+                discord.SelectOption(label="Autoriser", emoji="➕", value="allow"),
+                discord.SelectOption(label="Créer une invitation", emoji="✉️", value="invite"),
+                discord.SelectOption(label="Changer de propriétaire", emoji="👑", value="transfer"),
+                discord.SelectOption(label="Expulser un membre", emoji="🚫", value="kick"),
+                discord.SelectOption(label="Bannir un membre", emoji="🔨", value="ban"),
+                discord.SelectOption(label="Signaler un problème", emoji="🚨", value="report"),
+                discord.SelectOption(label="Supprimer", emoji="🗑️", value="delete"),
             ]
         )
         self.select_action.callback = self._cb_select
@@ -343,8 +346,40 @@ class TempVoiceControlView(discord.ui.LayoutView):
             except: pass
             return
 
-        if action == "lock":
-            await self._cb_lock(interaction)
+        if action in ("lock", "unlock"):
+            new_val = action == "lock"
+            ow = channel.overwrites_for(interaction.guild.default_role)
+            ow.connect = False if new_val else None
+            await channel.set_permissions(
+                interaction.guild.default_role,
+                overwrite=ow if not ow.is_empty() else None,
+            )
+            if new_val:
+                for uid in json.loads(row.get("allowed_users") or "[]"):
+                    if member := interaction.guild.get_member(uid):
+                        await channel.set_permissions(member, connect=True)
+            await interaction.client.db.update_tempvoice_state(
+                row["channel_id"],
+                locked=int(new_val),
+            )
+            row["locked"] = int(new_val)
+            owner = interaction.guild.get_member(row["owner_id"])
+            await interaction.response.edit_message(
+                view=TempVoiceControlView(
+                    self.bot,
+                    channel,
+                    owner,
+                    row,
+                    lang,
+                ),
+                embed=None,
+            )
+            await interaction.followup.send(
+                embed=success_embed(
+                    "Salon verrouillé." if new_val else "Salon déverrouillé."
+                ),
+                ephemeral=True,
+            )
 
         elif action == "invite":
             await self._cb_invite(interaction)
@@ -361,8 +396,8 @@ class TempVoiceControlView(discord.ui.LayoutView):
                 ephemeral=True,
             )
 
-        elif action == "hide":
-            new_val = not bool(row["hidden"])
+        elif action in ("hide", "show"):
+            new_val = action == "hide"
             ow = channel.overwrites_for(interaction.guild.default_role)
             ow.view_channel = False if new_val else None
             await channel.set_permissions(interaction.guild.default_role, overwrite=ow if not ow.is_empty() else None)
@@ -370,10 +405,13 @@ class TempVoiceControlView(discord.ui.LayoutView):
             row["hidden"] = int(new_val)
             owner = interaction.guild.get_member(row["owner_id"])
             await interaction.response.edit_message(view=TempVoiceControlView(self.bot, channel, owner, row, lang), embed=None)
+            await interaction.followup.send(
+                embed=success_embed("Salon masqué." if new_val else "Salon affiché."),
+                ephemeral=True,
+            )
 
-        elif action == "private":
-            both_on = bool(row["locked"]) and bool(row["hidden"])
-            new_val = not both_on
+        elif action in ("private", "public"):
+            new_val = action == "private"
             ow = channel.overwrites_for(interaction.guild.default_role)
             ow.connect      = False if new_val else None
             ow.view_channel = False if new_val else None
@@ -387,6 +425,12 @@ class TempVoiceControlView(discord.ui.LayoutView):
             row["hidden"] = int(new_val)
             owner = interaction.guild.get_member(row["owner_id"])
             await interaction.response.edit_message(view=TempVoiceControlView(self.bot, channel, owner, row, lang), embed=None)
+            await interaction.followup.send(
+                embed=success_embed(
+                    "Salon privé." if new_val else "Salon public."
+                ),
+                ephemeral=True,
+            )
 
         elif action == "rename":
             await interaction.response.send_modal(RenameModal(row["channel_id"], self.bot, lang))
