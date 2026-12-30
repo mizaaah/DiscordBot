@@ -38,7 +38,6 @@ class Snipe(commands.Cog):
         }
 
     @app_commands.command(name="snipe", description="Affiche le dernier message supprimé dans ce salon")
-    @app_commands.default_permissions(manage_messages=True)
     async def snipe(self, interaction: discord.Interaction):
         data = snipes.get(interaction.channel_id)
         if not data:

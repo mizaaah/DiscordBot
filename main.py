@@ -86,6 +86,28 @@ class Bot(commands.Bot):
             activity=discord.CustomActivity(name="Yzaa")
         )
 
+        if self.user:
+            for guild in self.guilds:
+                await self.db.clear_cmd_permissions(guild.id, "snipe")
+                try:
+                    commands = await guild.fetch_commands()
+                    snipe_command = next((cmd for cmd in commands if cmd.name == "snipe"), None)
+                    if snipe_command:
+                        await self.http.edit_application_command_permissions(
+                            self.user.id,
+                            guild.id,
+                            snipe_command.id,
+                            {"permissions": []},
+                        )
+                except discord.HTTPException as e:
+                    logging.warning(
+                        "Impossible de supprimer les permissions personnalisees de /snipe "
+                        "sur %s (%s): %s",
+                        guild.name,
+                        guild.id,
+                        e,
+                    )
+
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError):
         # Les commandes owner utilisent les contrôles Cog associés.
         # Les alias + suivent les permissions et checks des commandes slash.
