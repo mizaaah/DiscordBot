@@ -7,6 +7,42 @@ class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="add", description="Ajoute un rôle à un membre")
+    @app_commands.describe(role="Rôle à attribuer", membre="Membre qui recevra le rôle")
+    @app_commands.default_permissions(manage_roles=True)
+    async def add_role(self, interaction: discord.Interaction, role: discord.Role, membre: discord.Member):
+        if role.is_default():
+            return await interaction.response.send_message("❌ Vous ne pouvez pas attribuer le rôle @everyone.", ephemeral=True)
+        if role.managed:
+            return await interaction.response.send_message("❌ Ce rôle est géré automatiquement par Discord.", ephemeral=True)
+        if role >= interaction.guild.me.top_role:
+            return await interaction.response.send_message("❌ Le rôle est supérieur ou égal au rôle du bot.", ephemeral=True)
+        if role in membre.roles:
+            return await interaction.response.send_message(f"ℹ️ {membre.mention} possède déjà le rôle {role.mention}.", ephemeral=True)
+        try:
+            await membre.add_roles(role, reason=f"Attribution par {interaction.user}")
+        except discord.Forbidden:
+            return await interaction.response.send_message("❌ Le bot n'a pas la permission d'attribuer ce rôle.", ephemeral=True)
+        await interaction.response.send_message(f"✅ Rôle {role.mention} ajouté à {membre.mention}.")
+
+    @app_commands.command(name="remove", description="Retire un rôle à un membre")
+    @app_commands.describe(role="Rôle à retirer", membre="Membre auquel retirer le rôle")
+    @app_commands.default_permissions(manage_roles=True)
+    async def remove_role(self, interaction: discord.Interaction, role: discord.Role, membre: discord.Member):
+        if role.is_default():
+            return await interaction.response.send_message("❌ Vous ne pouvez pas retirer le rôle @everyone.", ephemeral=True)
+        if role.managed:
+            return await interaction.response.send_message("❌ Ce rôle est géré automatiquement par Discord.", ephemeral=True)
+        if role not in membre.roles:
+            return await interaction.response.send_message(f"ℹ️ {membre.mention} ne possède pas le rôle {role.mention}.", ephemeral=True)
+        if role >= interaction.guild.me.top_role:
+            return await interaction.response.send_message("❌ Le rôle est supérieur ou égal au rôle du bot.", ephemeral=True)
+        try:
+            await membre.remove_roles(role, reason=f"Retrait par {interaction.user}")
+        except discord.Forbidden:
+            return await interaction.response.send_message("❌ Le bot n'a pas la permission de retirer ce rôle.", ephemeral=True)
+        await interaction.response.send_message(f"✅ Rôle {role.mention} retiré à {membre.mention}.")
+
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         if await self.bot.db.is_blacklisted(member.guild.id, member.id):
