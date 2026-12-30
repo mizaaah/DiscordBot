@@ -22,8 +22,16 @@ XP_MIN_LENGTH = 8
 
 class LevelUpView(discord.ui.View):
     def __init__(self, lang: str = "fr"):
-        super().__init__(timeout=None)
+        super().__init__(timeout=300)
         self.children[0].label = t(lang, "xp.levelup_btn")
+        self.message = None
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
 
     @discord.ui.button(label="📊 Mon rang", style=discord.ButtonStyle.secondary, custom_id="persistent_xp_show_rank")
     async def show_rank(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -76,7 +84,7 @@ class XP(commands.Cog):
                 new_level,
                 await avatar_bytes(message.author),
             )
-            await channel.send(
+            view.message = await channel.send(
                 file=discord.File(card, filename="levelup.png"),
                 view=view,
                 delete_after=delete_after,
