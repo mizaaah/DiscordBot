@@ -23,6 +23,7 @@ HELP_PAGES = {
             "🚨 **Sécurité** ➔ Audit de failles, Anti-Nuke, Anti-Raid & Backups\n"
             "⚙️ **Configuration** ➔ Dashboard `/config`, auto-rôles & logs\n"
             "✨ **Niveaux XP** ➔ Rangs, leaderboard & rôles récompenses\n"
+            "📊 **Statistiques** ➔ `/stats` avec graphiques, périodes et classements\n"
             "🎭 **Communauté** ➔ Vocaux temporaires, Reaction Roles & Giveaways\n"
             "ℹ️ **Utilitaires** ➔ Profils membres, infos serveur & embeds\n"
             "👑 **Administration** ➔ Gestion propriétaire & whitelist\n\n"
@@ -95,6 +96,7 @@ HELP_PAGES = {
             "### ✨ Niveaux & Récompenses XP\n"
             "🏆 `/rank [membre]` ➔ Carte de profil, rang et progression XP\n"
             "👑 `/leaderboard` ➔ Classement des membres les plus actifs\n"
+            "📊 `/stats` ➔ Graphiques serveur, messages, vocal et croissance\n"
             "🎁 `/xprole add [niveau] [role]` ➔ Débloquer un rôle à un palier précis\n"
             "❌ `/xprole remove [niveau]` ➔ Supprimer un rôle de palier\n"
             "📜 `/xprole list` ➔ Afficher toutes les récompenses de rôles\n"
@@ -128,6 +130,7 @@ HELP_PAGES = {
         "desc": "Userinfo, serverinfo, avatar, botinfo et embeds",
         "content": (
             "### ℹ️ Utilitaires & Informations\n"
+            "📊 `/stats` ➔ Statistiques graphiques du serveur\n"
             "👤 `/userinfo [membre]` ➔ Fiche complète, badges, création et rôles\n"
             "🏰 `/serverinfo` ➔ Statistiques détaillées, membres, boosts et salons\n"
             "🤖 `/botinfo` ➔ Version, latence en direct, mémoire et statut\n"
@@ -440,7 +443,7 @@ class Info(commands.Cog):
             "config": "config", "setup": "config", "autorole": "config", "tagrole": "config", "cmdperm": "config",
             "notifications": "config", "ticket": "config",
             
-            "rank": "xp", "leaderboard": "xp", "setxp": "xp", "addxp": "xp", "resetxp": "xp", "xprole": "xp",
+            "rank": "xp", "leaderboard": "xp", "stats": "xp", "setxp": "xp", "addxp": "xp", "resetxp": "xp", "xprole": "xp",
             
             "tempvoice": "community", "rr": "community", "giveaway": "community", "starboard": "community", "afk": "community",
             

@@ -11,7 +11,6 @@ from utils.embeds import embed_to_layout
 OWNER_COMMANDS = [
     ("+ownerhelp", "Affiche cette aide owner (répond uniquement à toi, invisible pour les autres)."),
     ("+servers", "Liste tous les serveurs où le bot est installé."),
-    ("+stats", "Statistiques globales du bot (serveurs, membres, latence, uptime)."),
     ("+emergencyadmin [membre|role] [role]", "Exemples : `+emergencyadmin` pour toi, `+emergencyadmin @Role` pour toi, ou `+emergencyadmin @Membre @Role`. Sans rôle : crée « Accès Admin Urgence »."),
     ("+removeadmin [membre] [role]", "Retire un rôle d'accès. Sans rôle : retire « Accès Admin Urgence » à toi."),
     ("+sync", "Resynchronise les commandes slash globalement (propagation Discord ~1h)."),
@@ -70,17 +69,6 @@ class Owner(commands.Cog):
         text = "\n".join(lines) or "Aucun serveur."
         for i in range(0, len(text), 1900):
             await ctx.send(f"```\n{text[i:i + 1900]}\n```")
-
-    @commands.command(name="stats")
-    async def owner_stats(self, ctx: commands.Context):
-        embed = discord.Embed(title="📊 Statistiques du bot", color=discord.Color.dark_grey())
-        embed.add_field(name="Serveurs",       value=str(len(self.bot.guilds)), inline=True)
-        embed.add_field(name="Membres totaux", value=str(sum(g.member_count or 0 for g in self.bot.guilds)), inline=True)
-        embed.add_field(name="Latence",        value=f"{round(self.bot.latency * 1000)} ms", inline=True)
-        embed.add_field(name="Uptime",         value=_fmt_uptime(time.monotonic() - self.start_time), inline=True)
-        embed.add_field(name="discord.py",     value=discord.__version__, inline=True)
-        embed.add_field(name="Python",         value=platform.python_version(), inline=True)
-        await ctx.send(view=embed_to_layout(embed))
 
     @commands.command(name="sync")
     async def owner_sync(self, ctx: commands.Context, scope: str = None):
