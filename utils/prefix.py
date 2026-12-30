@@ -4,6 +4,7 @@ import enum
 import inspect
 import logging
 import shlex
+import unicodedata
 
 import discord
 from discord import app_commands
@@ -136,7 +137,46 @@ async def _convert_one(ctx, param, annotation, raw):
         except commands.BadArgument:
             return await commands.UserConverter().convert(ctx, raw)
     elif kind is Opt.role:
-        return await commands.RoleConverter().convert(ctx, raw)
+        query = unicodedata.normalize("NFKD", raw)
+        query = "".join(
+            char for char in query
+            if unicodedata.category(char)[0] != "M"
+        ).lower().replace("@", "").replace("#", "").strip()
+        roles = [
+            role for role in ctx.guild.roles
+            if role != ctx.guild.default_role
+        ]
+
+        if raw.isdigit():
+            role = ctx.guild.get_role(int(raw))
+            if role:
+                return role
+
+        for role in roles:
+            name = unicodedata.normalize("NFKD", role.name)
+            name = "".join(
+                char for char in name
+                if unicodedata.category(char)[0] != "M"
+            ).lower().replace("@", "").replace("#", "").strip()
+            if name == query:
+                return role
+
+        matches = [
+            role for role in roles
+            if query and query in unicodedata.normalize("NFKD", role.name).lower()
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            return sorted(
+                matches,
+                key=lambda role: (
+                    abs(len(role.name) - len(raw)),
+                    role.name.lower(),
+                ),
+            )[0]
+
+        raise ValueError(f"Rôle « {raw} » introuvable.")
     elif kind is Opt.channel:
         try:
             return await commands.GuildChannelConverter().convert(ctx, raw)
