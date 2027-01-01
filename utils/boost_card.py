@@ -6,17 +6,20 @@ import discord
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
+TEMPLATE = "assets/6e6d1e52-ae33-4fb2-abcc-3eca936c3791.png"
+SIZE = (1942, 809)
+
 WHITE = (245, 248, 252)
 GREY = (205, 218, 232)
 PINK = (255, 170, 230)
-PURPLE = (205, 145, 255)
+PURPLE = (215, 165, 255)
 
 
 def _font(size, bold=True):
     name = "Bold" if bold else "SemiBold"
     for path in (
         f"assets/fonts/Poppins-{name}.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        f"/usr/share/fonts/truetype/dejavu/DejaVuSans{'-Bold' if bold else ''}.ttf",
     ):
         try:
             return ImageFont.truetype(path, size)
@@ -30,62 +33,90 @@ def _clean(text):
     return "".join(
         char
         for char in text
-        if unicodedata.category(char) not in ("Mn", "Cf")
+        if unicodedata.category(char) not in ("Mn", "Cf", "So", "Co", "Cn")
     ).strip()
 
 
-def _fit(draw, text, size, width, bold=True):
-    text = _clean(text)
+def _text(draw, center, text, size, width, fill, bold=True):
+    text = _clean(text) or "Membre"
     font = _font(size, bold)
-    if draw.textlength(text, font=font) <= width:
-        return text, font
-    while text and draw.textlength(text + "...", font=font) > width:
-        text = text[:-1]
-    return text + "...", font
+    while size > 24 and draw.textlength(text, font=font) > width:
+        size -= 2
+        font = _font(size, bold)
+    if draw.textlength(text, font=font) > width:
+        while text and draw.textlength(text + "...", font=font) > width:
+            text = text[:-1]
+        text += "..."
+    draw.text(center, text, font=font, fill=fill, anchor="mm")
 
 
-def _avatar(image, data, cx, cy, size):
+def _avatar(image, data, center, size):
+    big = size * 3
     try:
         picture = Image.open(io.BytesIO(data)).convert("RGB")
-        picture = ImageOps.fit(picture, (size, size), method=Image.Resampling.LANCZOS)
+        picture = ImageOps.fit(
+            picture,
+            (size, size),
+            method=Image.Resampling.LANCZOS,
+        )
     except (OSError, TypeError):
         picture = Image.new("RGB", (size, size), (75, 82, 180))
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
-    image.paste(picture, (cx - size // 2, cy - size // 2), mask)
-    ring = ImageDraw.Draw(image)
-    ring.ellipse(
-        (cx - size // 2 - 8, cy - size // 2 - 8, cx + size // 2 + 8, cy + size // 2 + 8),
-        outline=(205, 235, 255),
-        width=8,
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, big - 1, big - 1), fill=255)
+    mask = mask.resize((size, size), Image.Resampling.LANCZOS)
+    image.paste(
+        picture,
+        (center[0] - size // 2, center[1] - size // 2),
+        mask,
     )
 
 
 def render(member_name, server_name, boost_count, tier, role_name, avatar_data):
-    template = "assets/6e6d1e52-ae33-4fb2-abcc-3eca936c3791.png"
     try:
-        image = Image.open(template).convert("RGB")
+        image = Image.open(TEMPLATE).convert("RGB")
+        image = ImageOps.fit(
+            image,
+            SIZE,
+            method=Image.Resampling.LANCZOS,
+        )
     except OSError:
-        image = Image.new("RGB", (1942, 809), (55, 105, 160))
-    if image.size != (1942, 809):
-        image = image.resize((1942, 809), Image.Resampling.LANCZOS)
+        image = Image.new("RGB", SIZE, (55, 105, 160))
 
-    draw = ImageDraw.Draw(image)
-    _avatar(image, avatar_data, 346, 326, 390)
+    _avatar(image, avatar_data, (341, 338), 380)
     draw = ImageDraw.Draw(image)
 
-    name, name_font = _fit(draw, member_name, 58, 1000)
-    draw.text((560, 228), "MERCI POUR LE BOOST", font=_font(38, True), fill=PINK)
-    draw.text((560, 292), name, font=name_font, fill=WHITE)
-    draw.text((560, 370), f"Serveur {server_name}", font=_font(30, False), fill=GREY)
+    _text(draw, (1173, 260), "MERCI POUR LE BOOST !", 54, 1120, PINK)
+    _text(draw, (1173, 355), member_name, 96, 1120, WHITE)
+    _text(
+        draw,
+        (1173, 438),
+        f"Serveur {server_name}",
+        38,
+        1120,
+        GREY,
+        False,
+    )
 
-    role_label, role_font = _fit(draw, role_name or "Récompense booster", 28, 590)
-    draw.text((262, 580), "BOOSTER", font=_font(24, True), fill=PINK)
-    draw.text((262, 630), role_label, font=role_font, fill=WHITE)
+    _text(draw, (597, 584), "RECOMPENSE", 28, 650, PINK)
+    _text(
+        draw,
+        (597, 634),
+        role_name or "Rôle booster",
+        46,
+        650,
+        WHITE,
+    )
 
-    count_label = f"{boost_count} boost{'s' if boost_count != 1 else ''}"
-    draw.text((1125, 580), "NIVEAU DU SERVEUR", font=_font(24, True), fill=PURPLE)
-    draw.text((1125, 630), f"{tier}  ·  {count_label}", font=_font(42, True), fill=WHITE)
+    plural = "s" if boost_count > 1 else ""
+    _text(draw, (1345, 584), "NIVEAU DU SERVEUR", 28, 650, PURPLE)
+    _text(
+        draw,
+        (1345, 634),
+        f"Niveau {tier}  ·  {boost_count} boost{plural}",
+        46,
+        650,
+        WHITE,
+    )
 
     buffer = io.BytesIO()
     image.save(buffer, "JPEG", quality=95, subsampling=0)
@@ -95,7 +126,10 @@ def render(member_name, server_name, boost_count, tier, role_name, avatar_data):
 
 async def avatar_bytes(member):
     try:
-        return await member.display_avatar.replace(size=512, static_format="png").read()
+        return await member.display_avatar.replace(
+            size=512,
+            static_format="png",
+        ).read()
     except (discord.HTTPException, ValueError):
         return b""
 
