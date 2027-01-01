@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 from utils.embeds import error_embed, info_embed, success_embed
 from utils.i18n import t
+from utils import boost_card
 
 DEFAULT_MSG = "🚀 {mention} vient de booster **{server}** ! Merci infiniment ! 🎉"
 
@@ -62,14 +63,13 @@ class Boost(commands.Cog):
                 if ch:
                     lang = await self.bot.db.get_guild_lang(after.guild.id)
                     msg = config.get("message") or DEFAULT_MSG
-                    embed = discord.Embed(
-                        description=_fmt(msg, after),
-                        color=discord.Color.from_str("#f47fff")
-                    )
-                    embed.set_thumbnail(url=after.display_avatar.url)
-                    embed.set_footer(text=t(lang, "boost.footer", count=after.guild.premium_subscription_count))
                     try:
-                        await ch.send(embed=embed, view=BoostView(after.id, lang))
+                        role = after.guild.get_role(config.get("reward_role_id") or 0)
+                        card = await boost_card.build(after, role.name if role else None)
+                        await ch.send(
+                            file=discord.File(card, filename="boost.jpg"),
+                            view=BoostView(after.id, lang),
+                        )
                     except discord.Forbidden:
                         pass
 
