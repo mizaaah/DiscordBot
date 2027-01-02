@@ -14,7 +14,7 @@ ALLOWED_SETTINGS = {
     "autorole_id", "autorole_bots_id", "welcome_message", "goodbye_message",
     "welcome_title", "goodbye_title",
     "report_channel_id", "ghostping_enabled", "language",
-    "welcome_image", "goodbye_image", "welcome_color", "goodbye_color",
+    "welcome_image", "goodbye_image", "welcome_color", "goodbye_color", "welcome_style",
     "log_category_id", "log_messages_id", "log_mod_id", "log_server_id", "log_voice_id", "log_members_id",
     "levelup_channel_id", "tagrole_id", "tagrole_text"
 }
@@ -516,6 +516,9 @@ class Database:
         
         try: await self.db.execute("ALTER TABLE guild_settings ADD COLUMN goodbye_color TEXT")
         except aiosqlite.OperationalError: pass
+
+        try: await self.db.execute("ALTER TABLE guild_settings ADD COLUMN welcome_style TEXT DEFAULT 'embed'")
+        except aiosqlite.OperationalError: pass
         
         try: await self.db.execute("ALTER TABLE guild_settings ADD COLUMN log_category_id INTEGER")
         except aiosqlite.OperationalError: pass
@@ -556,6 +559,7 @@ class Database:
             "ALTER TABLE guild_settings ADD COLUMN tagrole_id INTEGER",
             "ALTER TABLE guild_settings ADD COLUMN tagrole_text TEXT",
             "ALTER TABLE guild_settings ADD COLUMN log_members_id INTEGER",
+            "ALTER TABLE guild_settings ADD COLUMN welcome_style TEXT DEFAULT 'embed'",
             "ALTER TABLE ticket_config ADD COLUMN panel_banner TEXT",
             "ALTER TABLE ticket_config ADD COLUMN welcome_banner TEXT",
             "ALTER TABLE ticket_config ADD COLUMN ticket_guide TEXT",

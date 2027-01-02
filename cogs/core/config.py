@@ -221,6 +221,32 @@ class SetupColorButton(discord.ui.Button):
         await interaction.response.send_modal(SetupColorModal(view, self.setting_key, self.modal_title, self.current))
 
 
+class SetupWelcomeStyleButton(discord.ui.Button):
+    def __init__(self, current: str = "embed"):
+        text_only = current == "text"
+        super().__init__(
+            label="Texte simple" if text_only else "Embed",
+            emoji="💬" if text_only else "🧩",
+            style=discord.ButtonStyle.primary if text_only else discord.ButtonStyle.secondary,
+            row=3,
+        )
+        self.current = current
+
+    async def callback(self, interaction: discord.Interaction):
+        view: SetupView = self.view
+        new_style = "embed" if self.current == "text" else "text"
+        await interaction.client.db.update_guild_setting(
+            interaction.guild.id,
+            "welcome_style",
+            new_style,
+        )
+        await view.refresh(
+            interaction,
+            "Bienvenue en texte simple activé !" if new_style == "text"
+            else "Bienvenue en embed réactivé !",
+        )
+
+
 class SetupResetSettingButton(discord.ui.Button):
     def __init__(self, setting_key: str, label: str, confirm_msg: str, emoji: str = "❌", row: int = 2):
         super().__init__(label=label, emoji=emoji, style=discord.ButtonStyle.danger, row=row)
@@ -1103,13 +1129,15 @@ class SetupView(discord.ui.LayoutView):
             w_msg = settings.get("welcome_message") or "Non défini (message standard avec mentions)"
             w_img = "✅ Configuré" if settings.get("welcome_image") else "❌ Aucune image/GIF"
             w_col = settings.get("welcome_color") or "Par défaut (#5865F2)"
+            w_style = "💬 Texte simple" if settings.get("welcome_style") == "text" else "🧩 Embed"
             cont.add_item(discord.ui.TextDisplay(
                 f"### 📋 Paramètres du Message d'Accueil\n"
                 f"> 📍 **Salon de bienvenue :** {curr_ch}\n"
                 f"> 🏷️ **Titre :** `{w_title}`\n"
                 f"> 💬 **Message :** {w_msg}\n"
                 f"> 🖼️ **Image / GIF :** {w_img}\n"
-                f"> 🎨 **Couleur :** `{w_col}`"
+                f"> 🎨 **Couleur :** `{w_col}`\n"
+                f"> 🧩 **Format :** `{w_style}`"
             ))
             cont.add_item(discord.ui.ActionRow(SetupChannelSelect(lang, "welcome_channel_id", "setup.welcome_placeholder")))
             cont.add_item(discord.ui.ActionRow(
@@ -1117,6 +1145,9 @@ class SetupView(discord.ui.LayoutView):
                 SetupMessageButton(lang, "welcome_message", t(lang, "setup.welcome_modal_title"), settings.get("welcome_message")),
                 SetupImageButton(lang, "welcome_image", "Bannière / GIF", settings.get("welcome_image")),
                 SetupColorButton(lang, "welcome_color", "Couleur Bienvenue", settings.get("welcome_color"))
+            ))
+            cont.add_item(discord.ui.ActionRow(
+                SetupWelcomeStyleButton(settings.get("welcome_style") or "embed")
             ))
             reset_buttons = []
             if settings.get("welcome_channel_id"):

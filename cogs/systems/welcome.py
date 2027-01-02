@@ -102,6 +102,12 @@ class Welcome(commands.Cog):
         if not channel or not channel.permissions_for(member.guild.me).send_messages:
             return
 
+        if settings.get("welcome_style") == "text":
+            template = settings.get("welcome_message") or t(lang, "welcome.join_default")
+            message = self._format_message(template, member)
+            await channel.send(message)
+            return
+
         view = await self._build_welcome_view(member, settings, lang)
         await channel.send(view=view)
 
@@ -110,6 +116,15 @@ class Welcome(commands.Cog):
     async def welcometest(self, interaction: discord.Interaction):
         settings = await self.bot.db.get_guild_settings(interaction.guild.id)
         lang     = settings.get("language") or "fr"
+
+        if settings.get("welcome_style") == "text":
+            template = settings.get("welcome_message") or t(lang, "welcome.join_default")
+            message = self._format_message(template, interaction.user)
+            return await interaction.response.send_message(
+                content=f"**Aperçu texte simple :**\n{message}",
+                allowed_mentions=discord.AllowedMentions(users=False),
+                ephemeral=True,
+            )
 
         view = await self._build_welcome_view(interaction.user, settings, lang)
         await interaction.response.send_message(
