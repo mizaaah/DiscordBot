@@ -123,16 +123,21 @@ def build_rr_layout(panel: dict, buttons: list, lang: str = None):
             )
         )
 
-    header = f"## {panel['title']}"
+    title = panel.get("title")
+    header = f"## {title}" if title else ""
     if panel.get("description"):
-        header += "\n" + panel["description"].replace("\\n", "\n")
-    container.add_item(discord.ui.TextDisplay(header))
+        description = panel["description"].replace("\\n", "\n")
+        header = f"{header}\n{description}" if header else description
+    if header:
+        container.add_item(discord.ui.TextDisplay(header))
 
     if buttons:
         container.add_item(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
         items = [RoleButton(dict(button), exclusive) for button in buttons]
         for start in range(0, len(items), 5):
-            container.add_item(discord.ui.ActionRow(*items[start:start + 5]))
+            container.add_item(
+                discord.ui.ActionRow(*items[start:start + 5])
+            )
 
     if lang:
         key = "rr.panel_footer_exclusive" if exclusive else "rr.panel_footer"
@@ -215,7 +220,7 @@ class ReactionRoles(commands.Cog):
     @rr_group.command(name="create", description="Crée un panel de rôles réactifs dans un salon")
     @app_commands.describe(
         salon="Le salon où envoyer le panel",
-        titre="Le titre du panel",
+        titre="Le titre du panel (laisser vide pour aucun titre)",
         description="Description (optionnel, \\n pour aller à la ligne)",
         exclusif="Un seul rôle du panel à la fois",
         banniere="Image affichée en haut du panel (optionnel)",
@@ -224,7 +229,7 @@ class ReactionRoles(commands.Cog):
         self,
         interaction: discord.Interaction,
         salon: discord.TextChannel,
-        titre: app_commands.Range[str, 1, 200],
+        titre: app_commands.Range[str, 1, 200] = None,
         description: app_commands.Range[str, 1, 1500] = None,
         exclusif: bool = False,
         banniere: discord.Attachment = None,
@@ -244,7 +249,7 @@ class ReactionRoles(commands.Cog):
             interaction.guild_id,
             salon.id,
             message.id,
-            titre,
+            titre or "",
             description,
             exclusive=exclusif,
         )
@@ -411,7 +416,7 @@ class ReactionRoles(commands.Cog):
                 f"**{button['label']}** → <@&{button['role_id']}>"
                 for button in buttons
             ) or t(lang, "rr.no_buttons")
-            title = f"#{panel['id']} — {panel['title']}"
+            title = f"#{panel['id']} — {panel.get('title') or 'Sans titre'}"
             if panel.get("exclusive"):
                 title += f" {t(lang, 'rr.exclusive_tag')}"
             value = t(
