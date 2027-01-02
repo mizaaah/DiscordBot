@@ -549,6 +549,71 @@ class Moderation(commands.Cog):
         if logs := get_logs(self.bot):
             await logs.log_lock(interaction.guild, interaction.channel, interaction.user, raison, False)
 
+    # ── /nuke ─────────────────────────────────────────────────────────────────
+
+    @app_commands.command(name="nuke", description="Supprime puis recrée le salon actuel")
+    @app_commands.describe(raison="Raison du nettoyage complet")
+    @app_commands.default_permissions(manage_channels=True)
+    async def nuke(self, interaction: discord.Interaction, raison: str = "Nettoyage complet du salon"):
+        if not isinstance(interaction.channel, discord.TextChannel):
+            return await interaction.response.send_message(
+                "❌ Cette commande ne peut être utilisée que dans un salon textuel.",
+                ephemeral=True,
+            )
+
+        channel = interaction.channel
+        class ConfirmNukeView(discord.ui.View):
+            def __init__(self):
+                super().__init__(timeout=30)
+
+            @discord.ui.button(label="Nuker le salon", emoji="💥", style=discord.ButtonStyle.danger)
+            async def confirm(self, button_interaction: discord.Interaction, button: discord.ui.Button):
+                if button_interaction.user.id != interaction.user.id:
+                    return await button_interaction.response.send_message(
+                        "❌ Seul l'auteur de la commande peut confirmer.",
+                        ephemeral=True,
+                    )
+                await button_interaction.response.defer()
+
+                try:
+                    cloned = await channel.clone(
+                        name=channel.name,
+                        reason=f"Nuke demandé par {interaction.user}: {raison}",
+                    )
+                    await channel.delete(reason=f"Nuke demandé par {interaction.user}: {raison}")
+                    await cloned.send(
+                        f"💥 Salon recréé avec succès par {interaction.user.mention}.",
+                        allowed_mentions=discord.AllowedMentions(users=False),
+                    )
+                except discord.Forbidden:
+                    await button_interaction.followup.send(
+                        "❌ Le bot n'a pas la permission de recréer ce salon.",
+                        ephemeral=True,
+                    )
+                except discord.HTTPException as error:
+                    await button_interaction.followup.send(
+                        f"❌ Échec du nuke : `{error}`",
+                        ephemeral=True,
+                    )
+
+            @discord.ui.button(label="Annuler", emoji="✖️", style=discord.ButtonStyle.secondary)
+            async def cancel(self, button_interaction: discord.Interaction, button: discord.ui.Button):
+                if button_interaction.user.id != interaction.user.id:
+                    return await button_interaction.response.send_message(
+                        "❌ Seul l'auteur de la commande peut annuler.",
+                        ephemeral=True,
+                    )
+                await button_interaction.response.edit_message(
+                    content="❌ Nuke annulé.",
+                    view=None,
+                )
+
+        await interaction.response.send_message(
+            f"⚠️ Es-tu sûr de vouloir nuker **{channel.mention}** ?",
+            view=ConfirmNukeView(),
+            ephemeral=True,
+        )
+
     # ── /nick ────────────────────────────────────────────────────────────────
 
     nick_group = app_commands.Group(name="nick", description="Gestion des pseudos")

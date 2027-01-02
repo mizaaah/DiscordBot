@@ -57,6 +57,7 @@ HELP_PAGES = {
             "⏳ `/slowmode [secondes]` ➔ Définir le mode lent d'un salon\n"
             "🔒 `/lock` ➔ Verrouiller l'accès en écriture au salon\n"
             "🔓 `/unlock` ➔ Déverrouiller le salon\n"
+            "💥 `/nuke [raison]` ➔ Supprimer et recréer le salon textuel actuel\n"
             "👁️ `/snipe` ➔ Voir le dernier message supprimé\n"
             "✏️ `/editsnipe` ➔ Voir la dernière modification de message\n"
             "📝 `/nick reset [membre]` ➔ Retirer le pseudo actuel et son verrouillage\n"
@@ -485,7 +486,7 @@ class Info(commands.Cog):
         cmd_map = {
             "kick": "moderation", "ban": "moderation", "unban": "moderation", "mute": "moderation",
             "unmute": "moderation", "warn": "moderation", "warnings": "moderation", "clearwarnings": "moderation",
-            "clear": "moderation", "slowmode": "moderation", "lock": "moderation", "unlock": "moderation",
+            "clear": "moderation", "slowmode": "moderation", "lock": "moderation", "unlock": "moderation", "nuke": "moderation",
             "snipe": "moderation", "editsnipe": "moderation", "autosanction": "moderation",
             
             "security-audit": "security", "audit": "security", "backup": "security", "ghostping": "security",
