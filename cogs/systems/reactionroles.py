@@ -318,6 +318,18 @@ class ReactionRoles(commands.Cog):
         if not panel:
             return
         source_channel_id = panel["channel_id"]
+        current_title = panel.get("title") or "Aucun titre"
+        current_description = panel.get("description") or "Aucune description"
+        current_exclusive = "Oui" if panel.get("exclusive") else "Non"
+        await interaction.followup.send(
+            embed=info_embed(
+                f"**Valeurs actuelles**\n"
+                f"Titre : `{current_title}`\n"
+                f"Description : `{current_description}`\n"
+                f"Exclusif : `{current_exclusive}`"
+            ),
+            ephemeral=True,
+        )
         if banniere and not image_extension(banniere):
             return await self._reply(
                 interaction,
@@ -524,6 +536,7 @@ class ReactionRoles(commands.Cog):
             title = f"#{panel['id']} — {panel.get('title') or 'Sans titre'}"
             if panel.get("exclusive"):
                 title += f" {t(lang, 'rr.exclusive_tag')}"
+            description = panel.get("description") or "Aucune description"
             value = t(
                 lang,
                 "rr.panel_entry",
