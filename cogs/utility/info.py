@@ -145,6 +145,7 @@ HELP_PAGES = {
             "🔘 `/rr setup` ➔ Créer un panneau de reaction roles avec boutons\n"
             "➕ `/rr add` ➔ Ajouter un rôle à un bouton existant\n"
             "➕ `/rr add [panel_id] [role] [etiquette] [emoji] [couleur]` ➔ Ajouter un bouton lié à un rôle @role\n"
+            "🖼️ `/rr banner [panel_id] [bannière]` ➔ Ajouter ou remplacer l'image du panel\n"
             "➖ `/rr remove` ➔ Retirer un bouton de rôle\n"
             "➖ `/rr remove [panel_id] [button_id]` ➔ Supprimer un bouton précis\n"
             "🗑️ `/rr delete [panel_id]` ➔ Supprimer entièrement un panel\n"

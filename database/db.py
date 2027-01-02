@@ -855,6 +855,13 @@ class Database:
             panel_id,
         )
 
+    async def update_rr_panel_message(self, panel_id: int, message_id: int):
+        await self._exec(
+            "UPDATE rr_panels SET message_id = ? WHERE id = ?",
+            message_id,
+            panel_id,
+        )
+
     async def add_rr_button(self, panel_id: int, role_id: int, label: str, emoji: str = None, style: str = "secondary") -> int:
         cur = await self._exec(
             "INSERT INTO rr_buttons (panel_id, role_id, label, emoji, style) VALUES (?, ?, ?, ?, ?)",

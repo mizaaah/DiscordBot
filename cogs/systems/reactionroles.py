@@ -69,6 +69,37 @@ def build_rr_view(buttons_data: list, exclusive: bool = False) -> discord.ui.Vie
     return view
 
 
+def build_rr_layout(
+    panel: dict,
+    buttons_data: list,
+    exclusive: bool = False,
+):
+    layout = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(accent_color=Colors.INFO.value)
+
+    if panel.get("banner_url"):
+        container.add_item(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(media=panel["banner_url"])
+            )
+        )
+
+    header = f"## {panel['title']}"
+    if panel.get("description"):
+        header += f"\n{panel['description']}"
+    container.add_item(discord.ui.TextDisplay(header))
+
+    if buttons_data:
+        view = build_rr_view(buttons_data, exclusive=exclusive)
+        for start in range(0, len(view.children), 5):
+            container.add_item(
+                discord.ui.ActionRow(*view.children[start:start + 5])
+            )
+
+    layout.add_item(container)
+    return layout
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 class ReactionRoles(commands.Cog):
@@ -79,9 +110,12 @@ class ReactionRoles(commands.Cog):
         panels = await self.bot.db.get_all_rr_panels_global()
         for panel in panels:
             buttons = await self.bot.db.get_rr_buttons(panel["id"])
-            if buttons:
-                view = build_rr_view([dict(b) for b in buttons], exclusive=bool(panel.get("exclusive")))
-                self.bot.add_view(view, message_id=panel["message_id"])
+            layout = build_rr_layout(
+                dict(panel),
+                [dict(button) for button in buttons],
+                exclusive=bool(panel.get("exclusive")),
+            )
+            self.bot.add_view(layout, message_id=panel["message_id"])
 
     rr_group = app_commands.Group(name="rr", description="Gestion des rôles réactifs")
 
@@ -130,17 +164,14 @@ class ReactionRoles(commands.Cog):
         bannière: discord.Attachment = None,
     ):
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        embed = discord.Embed(
-            title=titre,
-            description=description or "",
-            color=Colors.INFO
-        )
-        embed.set_footer(text=t(lang, "rr.panel_footer_exclusive") if exclusif else t(lang, "rr.panel_footer"))
         banner_url = bannière.url if bannière else None
-        if banner_url:
-            embed.set_image(url=banner_url)
-
-        msg = await salon.send(embed=embed)
+        panel = {
+            "title": titre,
+            "description": description,
+            "banner_url": banner_url,
+        }
+        layout = build_rr_layout(panel, [], exclusive=exclusif)
+        msg = await salon.send(view=layout)
         panel_id = await self.bot.db.create_rr_panel(
             interaction.guild.id,
             salon.id,
@@ -329,21 +360,12 @@ class ReactionRoles(commands.Cog):
 
         buttons = await self.bot.db.get_rr_buttons(panel_id)
         exclusive = bool(panel.get("exclusive"))
-        embed = discord.Embed(
-            title=panel["title"],
-            description=panel.get("description") or "",
-            color=Colors.INFO
+        layout = build_rr_layout(
+            panel,
+            [dict(button) for button in buttons],
+            exclusive=exclusive,
         )
-        embed.set_footer(text=t(lang, "rr.panel_footer_exclusive") if exclusive else t(lang, "rr.panel_footer"))
-        if panel.get("banner_url"):
-            embed.set_image(url=panel["banner_url"])
-
-        if buttons:
-            view = build_rr_view([dict(b) for b in buttons], exclusive=exclusive)
-            self.bot.add_view(view, message_id=msg.id)
-            await msg.edit(embed=embed, view=view)
-        else:
-            await msg.edit(embed=embed, view=None)
+        await msg.edit(view=layout)
 
 
 async def setup(bot: commands.Bot):
