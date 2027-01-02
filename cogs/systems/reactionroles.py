@@ -116,10 +116,19 @@ class ReactionRoles(commands.Cog):
         salon="Le salon où envoyer le panel",
         titre="Le titre du panel",
         description="Description du panel (optionnel)",
-        exclusif="Un seul rôle du panel à la fois (choisir un nouveau rôle retire les autres)"
+        exclusif="Un seul rôle du panel à la fois (choisir un nouveau rôle retire les autres)",
+        bannière="URL ou pièce jointe de la bannière (optionnel)",
     )
     @app_commands.default_permissions(manage_roles=True)
-    async def rr_create(self, interaction: discord.Interaction, salon: discord.TextChannel, titre: str, description: str = None, exclusif: bool = False):
+    async def rr_create(
+        self,
+        interaction: discord.Interaction,
+        salon: discord.TextChannel,
+        titre: str,
+        description: str = None,
+        exclusif: bool = False,
+        bannière: discord.Attachment = None,
+    ):
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
         embed = discord.Embed(
             title=titre,
@@ -127,13 +136,68 @@ class ReactionRoles(commands.Cog):
             color=Colors.INFO
         )
         embed.set_footer(text=t(lang, "rr.panel_footer_exclusive") if exclusif else t(lang, "rr.panel_footer"))
+        banner_url = bannière.url if bannière else None
+        if banner_url:
+            embed.set_image(url=banner_url)
 
         msg = await salon.send(embed=embed)
-        panel_id = await self.bot.db.create_rr_panel(interaction.guild.id, salon.id, msg.id, titre, description, exclusive=exclusif)
+        panel_id = await self.bot.db.create_rr_panel(
+            interaction.guild.id,
+            salon.id,
+            msg.id,
+            titre,
+            description,
+            exclusive=exclusif,
+            banner_url=banner_url,
+        )
 
         await interaction.response.send_message(
             embed=success_embed(t(lang, "rr.create_success", panel_id=panel_id, channel=salon.mention)),
             ephemeral=True
+        )
+
+    @rr_group.command(name="banner", description="Ajoute ou retire la bannière d'un panel")
+    @app_commands.describe(
+        panel_id="L'ID du panel (voir /rr list)",
+        bannière="Nouvelle bannière à afficher (laisser vide pour retirer)",
+    )
+    @app_commands.autocomplete(panel_id=_panel_autocomplete)
+    @app_commands.default_permissions(manage_roles=True)
+    async def rr_banner(
+        self,
+        interaction: discord.Interaction,
+        panel_id: int,
+        bannière: discord.Attachment = None,
+    ):
+        lang = await interaction.client.db.get_guild_lang(interaction.guild_id)
+        panel = await interaction.client.db.get_rr_panel_by_id(
+            panel_id,
+            interaction.guild.id,
+        )
+        if not panel:
+            return await interaction.response.send_message(
+                embed=error_embed(
+                    t(lang, "rr.panel_not_found", panel_id=panel_id)
+                ),
+                ephemeral=True,
+            )
+
+        banner_url = bannière.url if bannière else None
+        await interaction.client.db.update_rr_panel_banner(
+            panel_id,
+            banner_url,
+        )
+        panel["banner_url"] = banner_url
+        await self._rebuild_panel(
+            interaction.guild,
+            dict(panel),
+            panel_id,
+            lang,
+        )
+        message = "Bannière retirée." if not banner_url else "Bannière mise à jour."
+        await interaction.response.send_message(
+            embed=success_embed(message),
+            ephemeral=True,
         )
 
     # ── /rr add ───────────────────────────────────────────────────────────────
@@ -271,6 +335,8 @@ class ReactionRoles(commands.Cog):
             color=Colors.INFO
         )
         embed.set_footer(text=t(lang, "rr.panel_footer_exclusive") if exclusive else t(lang, "rr.panel_footer"))
+        if panel.get("banner_url"):
+            embed.set_image(url=panel["banner_url"])
 
         if buttons:
             view = build_rr_view([dict(b) for b in buttons], exclusive=exclusive)

@@ -338,7 +338,8 @@ class Database:
                 message_id  INTEGER NOT NULL UNIQUE,
                 title       TEXT NOT NULL,
                 description TEXT,
-                exclusive   INTEGER DEFAULT 0
+                exclusive   INTEGER DEFAULT 0,
+                banner_url  TEXT
             )""",
             """CREATE TABLE IF NOT EXISTS rr_buttons (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -549,6 +550,7 @@ class Database:
             "ALTER TABLE ticket_config ADD COLUMN close_button_emoji TEXT DEFAULT '🔒'",
             "ALTER TABLE sanctions ADD COLUMN case_id INTEGER",
             "ALTER TABLE rr_panels ADD COLUMN exclusive INTEGER DEFAULT 0",
+            "ALTER TABLE rr_panels ADD COLUMN banner_url TEXT",
             "ALTER TABLE notification_feeds ADD COLUMN ping_role_id INTEGER",
             "ALTER TABLE notification_feeds ADD COLUMN embed_color TEXT",
             "ALTER TABLE ticket_config ADD COLUMN questions TEXT DEFAULT '{}'",
@@ -830,10 +832,10 @@ class Database:
 
     # ── Reaction Roles ────────────────────────────────────────────────────────
 
-    async def create_rr_panel(self, guild_id: int, channel_id: int, message_id: int, title: str, description: str = None, exclusive: bool = False) -> int:
+    async def create_rr_panel(self, guild_id: int, channel_id: int, message_id: int, title: str, description: str = None, exclusive: bool = False, banner_url: str = None) -> int:
         cur = await self._exec(
-            "INSERT INTO rr_panels (guild_id, channel_id, message_id, title, description, exclusive) VALUES (?, ?, ?, ?, ?, ?)",
-            guild_id, channel_id, message_id, title, description, int(exclusive)
+            "INSERT INTO rr_panels (guild_id, channel_id, message_id, title, description, exclusive, banner_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            guild_id, channel_id, message_id, title, description, int(exclusive), banner_url
         )
         return cur.lastrowid
 
@@ -845,6 +847,13 @@ class Database:
 
     async def get_all_rr_panels_global(self) -> list:
         return await self._rows("SELECT * FROM rr_panels ORDER BY id")
+
+    async def update_rr_panel_banner(self, panel_id: int, banner_url: str = None):
+        await self._exec(
+            "UPDATE rr_panels SET banner_url = ? WHERE id = ?",
+            banner_url,
+            panel_id,
+        )
 
     async def add_rr_button(self, panel_id: int, role_id: int, label: str, emoji: str = None, style: str = "secondary") -> int:
         cur = await self._exec(
