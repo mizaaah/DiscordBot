@@ -1,237 +1,293 @@
+import logging
+import os
+
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.colors import Colors
 from utils.embeds import error_embed, info_embed, success_embed
 from utils.i18n import t
 
+
 STYLE_MAP = {
-    "primary":   discord.ButtonStyle.primary,
+    "primary": discord.ButtonStyle.primary,
     "secondary": discord.ButtonStyle.secondary,
-    "success":   discord.ButtonStyle.success,
-    "danger":    discord.ButtonStyle.danger,
+    "success": discord.ButtonStyle.success,
+    "danger": discord.ButtonStyle.danger,
 }
+BANNER_DIR = "data/banners"
+IMAGE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp")
 
 
-# ── Button & View ─────────────────────────────────────────────────────────────
+def find_banner(panel_id: int):
+    for extension in IMAGE_EXTENSIONS:
+        path = os.path.join(BANNER_DIR, f"{panel_id}.{extension}")
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def delete_banner(panel_id: int):
+    while path := find_banner(panel_id):
+        os.remove(path)
+
+
+def image_extension(attachment: discord.Attachment):
+    if not attachment.filename or "." not in attachment.filename:
+        return None
+    extension = attachment.filename.rsplit(".", 1)[-1].lower()
+    return extension if extension in IMAGE_EXTENSIONS else None
+
+
+async def save_banner(panel_id: int, attachment: discord.Attachment):
+    data = await attachment.read()
+    os.makedirs(BANNER_DIR, exist_ok=True)
+    delete_banner(panel_id)
+    extension = image_extension(attachment)
+    if not extension:
+        raise ValueError("Format de bannière invalide.")
+    with open(os.path.join(BANNER_DIR, f"{panel_id}.{extension}"), "wb") as file:
+        file.write(data)
+
 
 class RoleButton(discord.ui.Button):
-    def __init__(self, role_id: int, label: str, emoji: str = None,
-                 style: discord.ButtonStyle = discord.ButtonStyle.secondary, custom_id: str = "",
-                 panel_id: int = None, exclusive: bool = False):
-        super().__init__(label=label, emoji=emoji, style=style, custom_id=custom_id)
-        self.role_id   = role_id
-        self.panel_id  = panel_id
+    def __init__(self, data: dict, exclusive: bool = False):
+        super().__init__(
+            label=data["label"],
+            emoji=data["emoji"] or None,
+            style=STYLE_MAP.get(data["style"], discord.ButtonStyle.secondary),
+            custom_id=f"rr_{data['id']}",
+        )
+        self.role_id = data["role_id"]
+        self.panel_id = data["panel_id"]
         self.exclusive = exclusive
 
     async def callback(self, interaction: discord.Interaction):
-        lang = await interaction.client.db.get_guild_lang(interaction.guild_id)
-        role = interaction.guild.get_role(self.role_id)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        db = interaction.client.db
+        lang = await db.get_guild_lang(interaction.guild_id)
+        guild = interaction.guild
+        member = interaction.user
+
+        async def reply(embed):
+            await interaction.followup.send(embed=embed, ephemeral=True)
+
+        role = guild.get_role(self.role_id)
         if not role:
-            return await interaction.response.send_message(embed=error_embed(t(lang, "rr.role_gone")), ephemeral=True)
-        if role >= interaction.guild.me.top_role:
-            return await interaction.response.send_message(
-                embed=error_embed(t(lang, "rr.role_too_high")), ephemeral=True
-            )
-        if role in interaction.user.roles:
-            await interaction.user.remove_roles(role, reason="Rôle réactif — retrait")
-            await interaction.response.send_message(embed=error_embed(t(lang, "rr.role_removed", role=role.name)), ephemeral=True)
+            return await reply(error_embed(t(lang, "rr.role_gone")))
+        if role >= guild.me.top_role:
+            return await reply(error_embed(t(lang, "rr.role_too_high")))
+
+        try:
+            if role in member.roles:
+                await member.remove_roles(role, reason="Rôle réactif : retrait")
+                return await reply(info_embed(t(lang, "rr.role_removed", role=role.name)))
+
+            old_roles = []
+            if self.exclusive:
+                ids = {
+                    button["role_id"]
+                    for button in await db.get_rr_buttons(self.panel_id)
+                } - {self.role_id}
+                old_roles = [
+                    member_role
+                    for member_role in member.roles
+                    if member_role.id in ids
+                ]
+
+            await member.add_roles(role, reason="Rôle réactif : attribution")
+            if old_roles:
+                await member.remove_roles(*old_roles, reason="Rôle réactif exclusif")
+        except discord.Forbidden:
+            return await reply(error_embed("Je n'ai pas la permission de modifier ce rôle."))
+
+        if old_roles:
+            old = ", ".join(member_role.name for member_role in old_roles)
+            await reply(success_embed(t(lang, "rr.role_added_exclusive", role=role.name, old=old)))
         else:
-            swapped = []
-            if self.exclusive and self.panel_id:
-                other_ids = [b["role_id"] for b in await interaction.client.db.get_rr_buttons(self.panel_id) if b["role_id"] != self.role_id]
-                to_remove = [r for rid in other_ids if (r := interaction.guild.get_role(rid)) and r in interaction.user.roles]
-                if to_remove:
-                    await interaction.user.remove_roles(*to_remove, reason="Rôle réactif exclusif — retrait automatique")
-                    swapped = [r.name for r in to_remove]
-            await interaction.user.add_roles(role, reason="Rôle réactif — attribution")
-            if swapped:
-                await interaction.response.send_message(
-                    embed=success_embed(t(lang, "rr.role_added_exclusive", role=role.name, old=", ".join(swapped))), ephemeral=True
-                )
-            else:
-                await interaction.response.send_message(embed=success_embed(t(lang, "rr.role_added", role=role.name)), ephemeral=True)
+            await reply(success_embed(t(lang, "rr.role_added", role=role.name)))
 
 
-def build_rr_view(buttons_data: list, exclusive: bool = False) -> discord.ui.View:
-    view = discord.ui.View(timeout=None)
-    for btn in buttons_data:
-        style = STYLE_MAP.get(btn["style"], discord.ButtonStyle.secondary)
-        view.add_item(RoleButton(
-            role_id=btn["role_id"],
-            label=btn["label"],
-            emoji=btn["emoji"],
-            style=style,
-            custom_id=f"rr_{btn['id']}",
-            panel_id=btn["panel_id"],
-            exclusive=exclusive,
-        ))
-    return view
-
-
-def build_rr_layout(
-    panel: dict,
-    buttons_data: list,
-    exclusive: bool = False,
-):
+def build_rr_layout(panel: dict, buttons: list, lang: str = None):
     layout = discord.ui.LayoutView(timeout=None)
-    container = discord.ui.Container(accent_color=Colors.INFO.value)
+    container = discord.ui.Container(accent_color=Colors.INFO)
+    exclusive = bool(panel.get("exclusive"))
 
-    if panel.get("banner_url"):
+    banner = find_banner(panel["id"]) if panel.get("id") else None
+    if banner:
+        name = "banniere" + os.path.splitext(banner)[1]
         container.add_item(
             discord.ui.MediaGallery(
-                discord.MediaGalleryItem(media=panel["banner_url"])
+                discord.MediaGalleryItem(media=f"attachment://{name}")
             )
         )
 
     header = f"## {panel['title']}"
     if panel.get("description"):
-        header += f"\n{panel['description']}"
+        header += "\n" + panel["description"].replace("\\n", "\n")
     container.add_item(discord.ui.TextDisplay(header))
 
-    if buttons_data:
-        view = build_rr_view(buttons_data, exclusive=exclusive)
-        for start in range(0, len(view.children), 5):
-            container.add_item(
-                discord.ui.ActionRow(*view.children[start:start + 5])
-            )
+    if buttons:
+        container.add_item(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
+        items = [RoleButton(dict(button), exclusive) for button in buttons]
+        for start in range(0, len(items), 5):
+            container.add_item(discord.ui.ActionRow(*items[start:start + 5]))
+
+    if lang:
+        key = "rr.panel_footer_exclusive" if exclusive else "rr.panel_footer"
+        container.add_item(discord.ui.TextDisplay(f"-# {t(lang, key)}"))
 
     layout.add_item(container)
     return layout
 
 
-# ── Cog ───────────────────────────────────────────────────────────────────────
-
 class ReactionRoles(commands.Cog):
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot):
         self.bot = bot
 
     async def cog_load(self):
-        panels = await self.bot.db.get_all_rr_panels_global()
-        for panel in panels:
+        for panel in await self.bot.db.get_all_rr_panels_global():
             buttons = await self.bot.db.get_rr_buttons(panel["id"])
-            layout = build_rr_layout(
-                dict(panel),
-                [dict(button) for button in buttons],
-                exclusive=bool(panel.get("exclusive")),
-            )
-            self.bot.add_view(layout, message_id=panel["message_id"])
+            if buttons:
+                layout = build_rr_layout(dict(panel), buttons)
+                self.bot.add_view(layout, message_id=panel["message_id"])
 
-    rr_group = app_commands.Group(name="rr", description="Gestion des rôles réactifs")
+    rr_group = app_commands.Group(
+        name="rr",
+        description="Gestion des rôles réactifs",
+        guild_only=True,
+        default_permissions=discord.Permissions(manage_roles=True),
+    )
 
-    # ── Autocomplete ──────────────────────────────────────────────────────────
+    async def _reply(self, interaction: discord.Interaction, embed: discord.Embed):
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    async def _start(self, interaction: discord.Interaction, panel_id: int):
+        await interaction.response.defer(ephemeral=True)
+        lang = await self.bot.db.get_guild_lang(interaction.guild_id)
+        panel = await self.bot.db.get_rr_panel_by_id(panel_id, interaction.guild_id)
+        if not panel:
+            await self._reply(interaction, error_embed(t(lang, "rr.panel_not_found", panel_id=panel_id)))
+            return lang, None
+        return lang, dict(panel)
+
+    async def _rebuild_panel(self, guild: discord.Guild, panel: dict, lang: str) -> bool:
+        channel = guild.get_channel(panel["channel_id"])
+        if not channel:
+            return False
+        buttons = await self.bot.db.get_rr_buttons(panel["id"])
+        layout = build_rr_layout(panel, buttons, lang)
+        banner = find_banner(panel["id"])
+        files = []
+        if banner:
+            files.append(discord.File(banner, filename="banniere" + os.path.splitext(banner)[1]))
+        try:
+            message = await channel.fetch_message(panel["message_id"])
+            await message.edit(content=None, embed=None, attachments=files, view=layout)
+        except discord.HTTPException:
+            logging.exception("Impossible de mettre a jour le panel %s", panel["id"])
+            return False
+        if buttons:
+            self.bot.add_view(layout, message_id=message.id)
+        return True
 
     async def _panel_autocomplete(self, interaction: discord.Interaction, current: str):
-        panels = await self.bot.db.get_all_rr_panels(interaction.guild.id)
         choices = []
-        for p in panels:
-            label = f"#{p['id']} — {p['title']}"
+        for panel in await self.bot.db.get_all_rr_panels(interaction.guild_id):
+            label = f"#{panel['id']} — {panel['title']}"
             if current.lower() in label.lower():
-                choices.append(app_commands.Choice(name=label[:100], value=p["id"]))
+                choices.append(app_commands.Choice(name=label[:100], value=panel["id"]))
         return choices[:25]
 
     async def _button_autocomplete(self, interaction: discord.Interaction, current: str):
         panel_id = interaction.namespace.panel_id
-        if not panel_id:
+        if not panel_id or not await self.bot.db.get_rr_panel_by_id(panel_id, interaction.guild_id):
             return []
-        buttons = await self.bot.db.get_rr_buttons(panel_id)
         choices = []
-        for b in buttons:
-            role = interaction.guild.get_role(b["role_id"])
-            label = f"#{b['id']} — {b['label']} → {role.name if role else '???'}"
+        for button in await self.bot.db.get_rr_buttons(panel_id):
+            role = interaction.guild.get_role(button["role_id"])
+            label = f"#{button['id']} — {button['label']} → {role.name if role else '???'}"
             if current.lower() in label.lower():
-                choices.append(app_commands.Choice(name=label[:100], value=b["id"]))
+                choices.append(app_commands.Choice(name=label[:100], value=button["id"]))
         return choices[:25]
-
-    # ── /rr create ────────────────────────────────────────────────────────────
 
     @rr_group.command(name="create", description="Crée un panel de rôles réactifs dans un salon")
     @app_commands.describe(
         salon="Le salon où envoyer le panel",
         titre="Le titre du panel",
-        description="Description du panel (optionnel)",
-        exclusif="Un seul rôle du panel à la fois (choisir un nouveau rôle retire les autres)",
-        bannière="URL ou pièce jointe de la bannière (optionnel)",
+        description="Description (optionnel, \\n pour aller à la ligne)",
+        exclusif="Un seul rôle du panel à la fois",
+        banniere="Image affichée en haut du panel (optionnel)",
     )
-    @app_commands.default_permissions(manage_roles=True)
     async def rr_create(
         self,
         interaction: discord.Interaction,
         salon: discord.TextChannel,
-        titre: str,
-        description: str = None,
+        titre: app_commands.Range[str, 1, 200],
+        description: app_commands.Range[str, 1, 1500] = None,
         exclusif: bool = False,
-        bannière: discord.Attachment = None,
+        banniere: discord.Attachment = None,
     ):
+        await interaction.response.defer(ephemeral=True)
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        banner_url = bannière.url if bannière else None
-        panel = {
-            "title": titre,
-            "description": description,
-            "banner_url": banner_url,
-        }
-        layout = build_rr_layout(panel, [], exclusive=exclusif)
-        msg = await salon.send(view=layout)
+        if banniere and not image_extension(banniere):
+            return await self._reply(interaction, error_embed("La bannière doit être une image."))
+
+        panel = {"title": titre, "description": description, "exclusive": exclusif}
+        try:
+            message = await salon.send(view=build_rr_layout(panel, [], lang))
+        except discord.Forbidden:
+            return await self._reply(interaction, error_embed(f"Je ne peux pas écrire dans {salon.mention}."))
+
         panel_id = await self.bot.db.create_rr_panel(
-            interaction.guild.id,
+            interaction.guild_id,
             salon.id,
-            msg.id,
+            message.id,
             titre,
             description,
             exclusive=exclusif,
-            banner_url=banner_url,
         )
+        if banniere:
+            await save_banner(panel_id, banniere)
+            panel.update(id=panel_id, channel_id=salon.id, message_id=message.id)
+            if not await self._rebuild_panel(interaction.guild, panel, lang):
+                await self._reply(interaction, error_embed("Panel créé, mais la bannière n'a pas pu être affichée."))
 
-        await interaction.response.send_message(
-            embed=success_embed(t(lang, "rr.create_success", panel_id=panel_id, channel=salon.mention)),
-            ephemeral=True
+        await self._reply(
+            interaction,
+            success_embed(t(lang, "rr.create_success", panel_id=panel_id, channel=salon.mention)),
         )
 
     @rr_group.command(name="banner", description="Ajoute ou retire la bannière d'un panel")
     @app_commands.describe(
-        panel_id="L'ID du panel (voir /rr list)",
-        bannière="Nouvelle bannière à afficher (laisser vide pour retirer)",
+        panel_id="L'ID du panel",
+        banniere="Nouvelle image (laisser vide pour retirer)",
     )
     @app_commands.autocomplete(panel_id=_panel_autocomplete)
-    @app_commands.default_permissions(manage_roles=True)
     async def rr_banner(
         self,
         interaction: discord.Interaction,
         panel_id: int,
-        bannière: discord.Attachment = None,
+        banniere: discord.Attachment = None,
     ):
-        lang = await interaction.client.db.get_guild_lang(interaction.guild_id)
-        panel = await interaction.client.db.get_rr_panel_by_id(
-            panel_id,
-            interaction.guild.id,
-        )
+        lang, panel = await self._start(interaction, panel_id)
         if not panel:
-            return await interaction.response.send_message(
-                embed=error_embed(
-                    t(lang, "rr.panel_not_found", panel_id=panel_id)
-                ),
-                ephemeral=True,
-            )
+            return
+        if banniere and not image_extension(banniere):
+            return await self._reply(interaction, error_embed("La bannière doit être une image."))
 
-        banner_url = bannière.url if bannière else None
-        await interaction.client.db.update_rr_panel_banner(
-            panel_id,
-            banner_url,
-        )
-        panel["banner_url"] = banner_url
-        await self._rebuild_panel(
-            interaction.guild,
-            dict(panel),
-            panel_id,
-            lang,
-        )
-        message = "Bannière retirée." if not banner_url else "Bannière mise à jour."
-        await interaction.response.send_message(
-            embed=success_embed(message),
-            ephemeral=True,
-        )
+        if banniere:
+            await save_banner(panel_id, banniere)
+        else:
+            delete_banner(panel_id)
 
-    # ── /rr add ───────────────────────────────────────────────────────────────
+        if not await self._rebuild_panel(interaction.guild, panel, lang):
+            return await self._reply(interaction, error_embed("Impossible de modifier le message du panel."))
+        await self._reply(
+            interaction,
+            success_embed("Bannière mise à jour." if banniere else "Bannière retirée."),
+        )
 
     @rr_group.command(name="add", description="Ajoute un bouton de rôle à un panel")
     @app_commands.describe(
@@ -239,134 +295,138 @@ class ReactionRoles(commands.Cog):
         role="Le rôle à attribuer",
         etiquette="Le texte affiché sur le bouton",
         emoji="Un emoji pour le bouton (optionnel)",
-        couleur="La couleur du bouton"
+        couleur="La couleur du bouton",
     )
     @app_commands.choices(couleur=[
-        app_commands.Choice(name="Bleu (défaut)", value="primary"),
-        app_commands.Choice(name="Gris", value="secondary"),
+        app_commands.Choice(name="Bleu", value="primary"),
+        app_commands.Choice(name="Gris (défaut)", value="secondary"),
         app_commands.Choice(name="Vert", value="success"),
         app_commands.Choice(name="Rouge", value="danger"),
     ])
     @app_commands.autocomplete(panel_id=_panel_autocomplete)
-    @app_commands.default_permissions(manage_roles=True)
     async def rr_add(
-        self, interaction: discord.Interaction,
-        panel_id: int, role: discord.Role,
-        etiquette: str, emoji: str = None, couleur: str = "secondary"
+        self,
+        interaction: discord.Interaction,
+        panel_id: int,
+        role: discord.Role,
+        etiquette: app_commands.Range[str, 1, 80],
+        emoji: str = None,
+        couleur: str = "secondary",
     ):
-        lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        panel = await self.bot.db.get_rr_panel_by_id(panel_id, interaction.guild.id)
+        lang, panel = await self._start(interaction, panel_id)
         if not panel:
-            return await interaction.response.send_message(embed=error_embed(t(lang, "rr.panel_not_found", panel_id=panel_id)), ephemeral=True)
+            return
 
         buttons = await self.bot.db.get_rr_buttons(panel_id)
         if len(buttons) >= 25:
-            return await interaction.response.send_message(embed=error_embed(t(lang, "rr.max_buttons")), ephemeral=True)
-
+            return await self._reply(interaction, error_embed(t(lang, "rr.max_buttons")))
+        if any(button["role_id"] == role.id for button in buttons):
+            return await self._reply(interaction, error_embed("Ce rôle est déjà sur ce panel."))
+        if role.is_default() or role.managed:
+            return await self._reply(interaction, error_embed("Ce rôle ne peut pas être attribué."))
         if role >= interaction.guild.me.top_role:
-            return await interaction.response.send_message(
-                embed=error_embed(t(lang, "rr.role_too_high")), ephemeral=True
-            )
+            return await self._reply(interaction, error_embed(t(lang, "rr.role_too_high")))
+        if interaction.user.id != interaction.guild.owner_id and role >= interaction.user.top_role:
+            return await self._reply(interaction, error_embed("Ce rôle est au-dessus ou égal au tien."))
 
-        btn_id = await self.bot.db.add_rr_button(panel_id, role.id, etiquette, emoji, couleur)
-        await self._rebuild_panel(interaction.guild, dict(panel), panel_id, lang)
-
-        await interaction.response.send_message(
-            embed=success_embed(t(lang, "rr.add_success", btn_id=btn_id, panel_id=panel_id, role=role.mention)), ephemeral=True
-        )
-
-    # ── /rr remove ────────────────────────────────────────────────────────────
+        button_id = await self.bot.db.add_rr_button(panel_id, role.id, etiquette, emoji, couleur)
+        if not await self._rebuild_panel(interaction.guild, panel, lang):
+            await self.bot.db.remove_rr_button(button_id, panel_id)
+            return await self._reply(interaction, error_embed(
+                "Le bouton n'a pas été ajouté : vérifie l'emoji et le message du panel."
+            ))
+        await self._reply(interaction, success_embed(t(
+            lang,
+            "rr.add_success",
+            btn_id=button_id,
+            panel_id=panel_id,
+            role=role.mention,
+        )))
 
     @rr_group.command(name="remove", description="Retire un bouton d'un panel")
-    @app_commands.describe(panel_id="L'ID du panel", bouton_id="L'ID du bouton à retirer (voir /rr list)")
+    @app_commands.describe(panel_id="L'ID du panel", bouton_id="L'ID du bouton à retirer")
     @app_commands.autocomplete(panel_id=_panel_autocomplete, bouton_id=_button_autocomplete)
-    @app_commands.default_permissions(manage_roles=True)
-    async def rr_remove(self, interaction: discord.Interaction, panel_id: int, bouton_id: int):
-        lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        panel = await self.bot.db.get_rr_panel_by_id(panel_id, interaction.guild.id)
+    async def rr_remove(
+        self,
+        interaction: discord.Interaction,
+        panel_id: int,
+        bouton_id: int,
+    ):
+        lang, panel = await self._start(interaction, panel_id)
         if not panel:
-            return await interaction.response.send_message(embed=error_embed(t(lang, "rr.panel_not_found", panel_id=panel_id)), ephemeral=True)
-
+            return
         await self.bot.db.remove_rr_button(bouton_id, panel_id)
-        await self._rebuild_panel(interaction.guild, dict(panel), panel_id, lang)
-
-        await interaction.response.send_message(
-            embed=success_embed(t(lang, "rr.remove_success", btn_id=bouton_id, panel_id=panel_id)), ephemeral=True
-        )
-
-    # ── /rr delete ────────────────────────────────────────────────────────────
+        if not await self._rebuild_panel(interaction.guild, panel, lang):
+            return await self._reply(interaction, error_embed(
+                "Bouton retiré, mais le message n'a pas pu être mis à jour."
+            ))
+        await self._reply(interaction, success_embed(t(
+            lang,
+            "rr.remove_success",
+            btn_id=bouton_id,
+            panel_id=panel_id,
+        )))
 
     @rr_group.command(name="delete", description="Supprime un panel de rôles réactifs")
     @app_commands.describe(panel_id="L'ID du panel à supprimer")
     @app_commands.autocomplete(panel_id=_panel_autocomplete)
-    @app_commands.default_permissions(manage_roles=True)
-    async def rr_delete(self, interaction: discord.Interaction, panel_id: int):
-        lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        panel = await self.bot.db.get_rr_panel_by_id(panel_id, interaction.guild.id)
+    async def rr_delete(
+        self,
+        interaction: discord.Interaction,
+        panel_id: int,
+    ):
+        lang, panel = await self._start(interaction, panel_id)
         if not panel:
-            return await interaction.response.send_message(embed=error_embed(t(lang, "rr.panel_not_found", panel_id=panel_id)), ephemeral=True)
-
+            return
         channel = interaction.guild.get_channel(panel["channel_id"])
         if channel:
             try:
-                msg = await channel.fetch_message(panel["message_id"])
-                await msg.delete()
-            except (discord.NotFound, discord.Forbidden):
+                message = await channel.fetch_message(panel["message_id"])
+                await message.delete()
+            except discord.HTTPException:
                 pass
-
         await self.bot.db.delete_rr_panel(panel_id)
-        await interaction.response.send_message(embed=success_embed(t(lang, "rr.delete_success", panel_id=panel_id)), ephemeral=True)
+        delete_banner(panel_id)
+        await self._reply(interaction, success_embed(t(
+            lang,
+            "rr.delete_success",
+            panel_id=panel_id,
+        )))
 
-    # ── /rr list ──────────────────────────────────────────────────────────────
-
-    @rr_group.command(name="list", description="Liste tous les panels de rôles réactifs du serveur")
-    @app_commands.default_permissions(manage_roles=True)
+    @rr_group.command(name="list", description="Liste les panels de rôles réactifs du serveur")
     async def rr_list(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         lang = await self.bot.db.get_guild_lang(interaction.guild_id)
-        panels = await self.bot.db.get_all_rr_panels(interaction.guild.id)
+        panels = await self.bot.db.get_all_rr_panels(interaction.guild_id)
         if not panels:
-            return await interaction.response.send_message(
-                embed=info_embed(t(lang, "rr.list_empty")), ephemeral=True
-            )
+            return await self._reply(interaction, info_embed(t(lang, "rr.list_empty")))
 
         embed = discord.Embed(title=t(lang, "rr.list_title"), color=Colors.INFO)
-        for panel in panels:
+        for panel in panels[:25]:
+            panel = dict(panel)
             channel = interaction.guild.get_channel(panel["channel_id"])
             buttons = await self.bot.db.get_rr_buttons(panel["id"])
             btn_info = "\n".join(
-                f"  `#{b['id']}` {b['emoji'] or ''} **{b['label']}** → <@&{b['role_id']}>"
-                for b in buttons
+                f"`#{button['id']}` {button['emoji'] or ''} "
+                f"**{button['label']}** → <@&{button['role_id']}>"
+                for button in buttons
             ) or t(lang, "rr.no_buttons")
             title = f"#{panel['id']} — {panel['title']}"
             if panel.get("exclusive"):
                 title += f" {t(lang, 'rr.exclusive_tag')}"
-            embed.add_field(
-                name=title,
-                value=t(lang, "rr.panel_entry", channel=channel.mention if channel else t(lang, "rr.channel_not_found"), buttons=btn_info),
-                inline=False
+            value = t(
+                lang,
+                "rr.panel_entry",
+                channel=channel.mention if channel else t(lang, "rr.channel_not_found"),
+                buttons=btn_info,
             )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    # ── Helper ────────────────────────────────────────────────────────────────
-
-    async def _rebuild_panel(self, guild: discord.Guild, panel: dict, panel_id: int, lang: str):
-        channel = guild.get_channel(panel["channel_id"])
-        if not channel:
-            return
-        try:
-            msg = await channel.fetch_message(panel["message_id"])
-        except (discord.NotFound, discord.Forbidden):
-            return
-
-        buttons = await self.bot.db.get_rr_buttons(panel_id)
-        exclusive = bool(panel.get("exclusive"))
-        layout = build_rr_layout(
-            panel,
-            [dict(button) for button in buttons],
-            exclusive=exclusive,
-        )
-        await msg.edit(view=layout)
+            name = title[:256]
+            value = value[:1024]
+            if len(embed) + len(name) + len(value) > 6000:
+                break
+            embed.add_field(name=name, value=value, inline=False)
+        await self._reply(interaction, embed)
 
 
-async def setup(bot: commands.Bot):
+async def setup(bot):
     await bot.add_cog(ReactionRoles(bot))
