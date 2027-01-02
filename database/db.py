@@ -862,6 +862,36 @@ class Database:
             panel_id,
         )
 
+    async def update_rr_panel(
+        self,
+        panel_id: int,
+        title: str = None,
+        description: str = None,
+        exclusive: bool = None,
+        channel_id: int = None,
+    ):
+        updates = []
+        params = []
+        if title is not None:
+            updates.append("title = ?")
+            params.append(title)
+        if description is not None:
+            updates.append("description = ?")
+            params.append(description)
+        if exclusive is not None:
+            updates.append("exclusive = ?")
+            params.append(int(exclusive))
+        if channel_id is not None:
+            updates.append("channel_id = ?")
+            params.append(channel_id)
+        if not updates:
+            return
+        params.append(panel_id)
+        await self._exec(
+            f"UPDATE rr_panels SET {', '.join(updates)} WHERE id = ?",
+            *params,
+        )
+
     async def add_rr_button(self, panel_id: int, role_id: int, label: str, emoji: str = None, style: str = "secondary") -> int:
         cur = await self._exec(
             "INSERT INTO rr_buttons (panel_id, role_id, label, emoji, style) VALUES (?, ?, ?, ?, ?)",

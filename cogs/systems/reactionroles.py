@@ -294,6 +294,111 @@ class ReactionRoles(commands.Cog):
             success_embed("Bannière mise à jour." if banniere else "Bannière retirée."),
         )
 
+    @rr_group.command(name="modif", description="Modifie un panel de rôles réactifs")
+    @app_commands.describe(
+        panel_id="L'ID du panel à modifier",
+        titre="Nouveau titre (laisser vide pour aucun titre)",
+        description="Nouvelle description (laisser vide pour retirer)",
+        exclusif="Activer ou désactiver le mode exclusif",
+        salon="Déplacer le panel dans un autre salon",
+        banniere="Nouvelle bannière (laisser vide pour ne pas changer)",
+    )
+    @app_commands.autocomplete(panel_id=_panel_autocomplete)
+    async def rr_modif(
+        self,
+        interaction: discord.Interaction,
+        panel_id: int,
+        titre: app_commands.Range[str, 0, 200] = None,
+        description: app_commands.Range[str, 0, 1500] = None,
+        exclusif: bool = None,
+        salon: discord.TextChannel = None,
+        banniere: discord.Attachment = None,
+    ):
+        lang, panel = await self._start(interaction, panel_id)
+        if not panel:
+            return
+        source_channel_id = panel["channel_id"]
+        if banniere and not image_extension(banniere):
+            return await self._reply(
+                interaction,
+                error_embed("La bannière doit être une image."),
+            )
+
+        if titre is not None:
+            panel["title"] = titre
+        if description is not None:
+            panel["description"] = description
+        if exclusif is not None:
+            panel["exclusive"] = int(exclusif)
+        if salon is not None:
+            panel["channel_id"] = salon.id
+
+        await self.bot.db.update_rr_panel(
+            panel_id,
+            title=panel["title"],
+            description=panel.get("description"),
+            exclusive=bool(panel.get("exclusive")),
+            channel_id=panel["channel_id"],
+        )
+
+        if banniere:
+            await save_banner(panel_id, banniere)
+
+        if salon is not None:
+            source_channel = interaction.guild.get_channel(
+                source_channel_id
+            )
+            if source_channel:
+                try:
+                    old_message = await source_channel.fetch_message(
+                        panel["message_id"]
+                    )
+                    await old_message.delete()
+                except discord.HTTPException:
+                    pass
+            try:
+                buttons = await self.bot.db.get_rr_buttons(panel_id)
+                layout = build_rr_layout(panel, buttons, lang)
+                attachments = []
+                banner = find_banner(panel_id)
+                if banner:
+                    attachments.append(
+                        discord.File(
+                            banner,
+                            filename="banniere" + os.path.splitext(banner)[1],
+                        )
+                    )
+                new_message = await salon.send(
+                    view=layout,
+                    files=attachments,
+                )
+                await self.bot.db.update_rr_panel_message(
+                    panel_id,
+                    new_message.id,
+                )
+            except discord.Forbidden:
+                return await self._reply(
+                    interaction,
+                    error_embed(
+                        f"Impossible d'envoyer le panel dans {salon.mention}."
+                    ),
+                )
+        else:
+            if not await self._rebuild_panel(
+                interaction.guild,
+                panel,
+                lang,
+            ):
+                return await self._reply(
+                    interaction,
+                    error_embed("Impossible de modifier le panel."),
+                )
+
+        await self._reply(
+            interaction,
+            success_embed("Panel modifié."),
+        )
+
     @rr_group.command(name="add", description="Ajoute un bouton de rôle à un panel")
     @app_commands.describe(
         panel_id="L'ID du panel (voir /rr list)",
